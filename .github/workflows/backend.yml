@@ -35,3 +35,5 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Exercise 64 WebSocket clients against Postgres
         run: python -m tests.load_stream 64
+      - name: Race predictions and verify 64 live leaderboard subscribers
+        run: python -m tests.load_predictions

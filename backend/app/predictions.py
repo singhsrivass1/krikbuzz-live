@@ -1,0 +1,94 @@
+"""Serialize predictions and deliveries on the same match row."""
+import json
+from typing import Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from .cricket import OVERS
+
+
+class Prediction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    innings: int = Field(ge=1, le=2)
+    over: int = Field(ge=0, lt=OVERS)
+    bucket: Literal["0-5", "6-10", "11+"]
+    cycle: int | None = Field(default=None, ge=1)
+
+
+def locked_match(conn, match):
+    suffix = " FOR UPDATE" if conn.postgres else ""
+    row = conn.execute("SELECT seq,state FROM matches WHERE id=?" + suffix, (match,)).fetchone()
+    if row is None:
+        raise KeyError(match)
+    return row
+
+
+def window(state):
+    cycle, innings = state["cycle"], state["innings"]
+    legal = state["legal_balls"]
+    # Extras always add at least one run, even before the first legal delivery.
+    started = bool(legal % 6 or state["over_runs"])
+    over = legal // 6 + int(started)
+    if state["complete"] or over >= OVERS:
+        cycle += int(innings == 2)
+        innings = 3 - innings
+        over = 0
+    return {"cycle": cycle, "innings": innings, "over": over}
+
+
+def submit(db, match, user, body):
+    with db.transaction(write=True) as conn:
+        row = locked_match(conn, match)
+        target = window(json.loads(row["state"]))
+        if (body.innings != target["innings"] or body.over != target["over"]
+                or body.cycle not in (None, target["cycle"])):
+            raise HTTPException(409, "Prediction window closed or not yet open")
+        result = conn.execute(
+            """INSERT INTO predictions(match_id,cycle,innings,over_number,user_id,bucket,accepted_seq)
+               VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
+            (match, target["cycle"], body.innings, body.over, user, body.bucket, row["seq"]))
+        if result.rowcount != 1:
+            raise HTTPException(409, "Already predicted this over")
+        return {**target, "bucket": body.bucket, "accepted_seq": row["seq"]}
+
+
+def leaders(conn, match, cycle):
+    rows = conn.execute(
+        """SELECT p.user_id, u.name, SUM(p.points) AS points, COUNT(*) AS scored
+           FROM predictions p JOIN users u ON u.id=p.user_id
+           WHERE p.match_id=? AND p.cycle=? AND p.points IS NOT NULL
+           GROUP BY p.user_id,u.name ORDER BY points DESC,p.user_id""", (match, cycle))
+    return [dict(row) for row in rows.fetchall()]
+
+
+def leaderboard(db, match):
+    with db.transaction() as conn:
+        if conn.postgres:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        row = conn.execute("SELECT seq,state FROM matches WHERE id=?", (match,)).fetchone()
+        if row is None:
+            raise KeyError(match)
+        cycle = json.loads(row["state"])["cycle"]
+        return {"cycle": cycle, "seq": row["seq"], "leaderboard": leaders(conn, match, cycle)}
+
+
+def settle(conn, event):
+    match, cycle = event["matchId"], event["cycle"]
+    if event["over_finished"]:
+        runs = event["over_runs"]
+        actual = "0-5" if runs <= 5 else "6-10" if runs <= 10 else "11+"
+        conn.execute(
+            """UPDATE predictions SET points=CASE
+                 WHEN bucket=? THEN 10 WHEN bucket='6-10' OR ?='6-10' THEN 3 ELSE 0 END
+               WHERE match_id=? AND cycle=? AND innings=? AND over_number=?
+                 AND points IS NULL AND voided=0""",
+            (actual, actual, match, cycle, event["innings"], event["over"]))
+        if event["scoreboard"]["complete"]:
+            conn.execute("""UPDATE predictions SET voided=1 WHERE match_id=? AND cycle=?
+                         AND innings=? AND over_number>? AND points IS NULL""",
+                         (match, cycle, event["innings"], event["over"]))
+        event["result_bucket"] = actual
+        event["leaderboard"] = leaders(conn, match, cycle)
+    elif cycle > 1 and event["innings"] == 1 and event["over"] == 0 and event["ball"] == 1:
+        event["leaderboard"] = []

@@ -15,6 +15,15 @@ SCHEMA = (
         cycle INTEGER NOT NULL, innings INTEGER NOT NULL, over_number INTEGER NOT NULL,
         payload TEXT NOT NULL, PRIMARY KEY(match_id, seq)
     )""",
+    """CREATE TABLE IF NOT EXISTS predictions (
+        match_id TEXT NOT NULL REFERENCES matches(id), cycle INTEGER NOT NULL,
+        innings INTEGER NOT NULL, over_number INTEGER NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        bucket TEXT NOT NULL CHECK(bucket IN ('0-5','6-10','11+')),
+        accepted_seq INTEGER NOT NULL, points INTEGER CHECK(points IN (0,3,10)),
+        voided INTEGER NOT NULL DEFAULT 0 CHECK(voided IN (0,1)),
+        PRIMARY KEY(match_id,cycle,innings,over_number,user_id)
+    )""",
     """CREATE INDEX IF NOT EXISTS balls_over ON balls(match_id, cycle, innings, over_number)""",
 )
 
@@ -60,5 +69,5 @@ class Database:
                 conn.execute(statement)
             if conn.postgres:
                 # Supabase Data API roles must not be able to read password hashes or write scores.
-                for table in ("users", "matches", "balls"):
+                for table in ("users", "matches", "balls", "predictions"):
                     conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")

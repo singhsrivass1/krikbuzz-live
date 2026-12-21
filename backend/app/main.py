@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .auth import authenticated_user, create_user, issue_token, login, seed_admin
 from .config import Settings
 from .db import Database
+from .predictions import Prediction, leaderboard, submit
 from .stream import Hub
 from .store import get_balls, get_matches, seed_demo
 
@@ -107,6 +108,22 @@ def create_app(settings=None):
             raise HTTPException(403, "Administrator access required")
         try:
             return await hub.deliver(match_id)
+        except KeyError:
+            raise HTTPException(404, "Match not found")
+
+    @app.post("/api/matches/{match_id}/predictions")
+    def predict(match_id: str, body: Prediction, user=Depends(current_user)):
+        if user["role"] != "fan":
+            raise HTTPException(403, "Fan access required")
+        try:
+            return submit(db, match_id, user["id"], body)
+        except KeyError:
+            raise HTTPException(404, "Match not found")
+
+    @app.get("/api/matches/{match_id}/leaderboard")
+    def standings(match_id: str):
+        try:
+            return leaderboard(db, match_id)
         except KeyError:
             raise HTTPException(404, "Match not found")
 

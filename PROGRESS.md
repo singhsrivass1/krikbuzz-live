@@ -23,4 +23,8 @@ Local Uvicorn / SQLite, 150 ms simulator sleep, compression off. Live latency me
 
 All 10,824 cohort events matched REST history in order. No missing or duplicate seq. These are short local runs. Public latency, production storage growth, Redis and deployment remain unverified.
 
-Next session should check the new CI run and implement transactional prediction locking, scoring and leaderboard. Keep server-authoritative stats, chat and AI separate from the delivery path. Frontend and candidate walkthrough remain pending.
+## Phase 3
+
+Verified Phase 2 CI. Added prediction windows, unique fan choices, automatic settlement and replayable leaderboard snapshots. Local SQLite test accepted one of 64 simultaneous competing choices, rejected 256 late writes and checked 64 live subscribers across four overs. CI runs the same contention harness with PostgreSQL. See Actions for results.
+
+Next work includes chat, moderation, commentary, grounded answers, frontend, deployment and public latency testing. Candidate walkthrough still pending.

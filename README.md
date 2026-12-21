@@ -2,7 +2,7 @@
 
 Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
 
-**Status: Phase 2 — live stream. Not yet a complete competition submission.**
+**Status: Phase 3 — predictions and live standings. Not yet a complete competition submission.**
 
 ## Run locally
 
@@ -36,7 +36,7 @@ The test suite creates disposable databases and test-only accounts. Production a
 | M1 Auth and roles | Implemented; local contract tests pass |
 | M2 Sequenced score and simulator | Implemented; local tests pass |
 | M3 WebSocket fan-out / ordered reconnect | Implemented locally, public load test pending |
-| M4 Predictions / leaderboard | Pending |
+| M4 Predictions / leaderboard | API and WebSocket implementation complete, UI pending |
 | M5 Fan chat and AI moderation | Pending |
 | M6 AI commentary and grounded Q&A | Pending |
 | M7 Mobile UI / accessibility | Pending |
@@ -59,3 +59,19 @@ Connect to `ws://localhost:8000/ws?matchId=demo&since=0`. Store the last applied
 From backend, run `python -m tests.load_stream 100` for a real loopback benchmark. It starts its own Uvicorn server using temporary SQLite. TEST_POSTGRES_URL, when set, must point to an isolated test database because this test appends deliveries. CI runs 64 clients against PostgreSQL.
 
 - **Phase 2 AI usage** — ChatGPT implemented WebSockets, produced the test harness, ran local regressions and updated documentation. Public deployment verification remains open.
+
+## Predictions
+
+Read `prediction_window` from a match or the latest ball. POST that object plus a bucket to `/api/matches/demo/predictions` with the fan's bearer token. Example payload for the first over of cycle one:
+
+```json
+{"innings":1,"over":0,"bucket":"6-10","cycle":1}
+```
+
+Cycle is optional. Include it to reject stale predictions after a demo restart. A 409 means duplicate or closed window. The first delivery locks the over, including an extra. Exact predictions score 10, adjacent ones 3 and others 0.
+
+GET `/api/matches/demo/leaderboard` returns cycle, seq and ranked leaderboard. Apply the leaderboard field on settling ball events, including replay. Ignore older snapshots if a newer HTTP response has already arrived. Scores span both innings and reset on the next cycle.
+
+Run `python -m tests.load_predictions` from backend against temporary SQLite or an isolated TEST_POSTGRES_URL. It creates test users and a unique match, then tests real HTTP contention and 64 WebSocket listeners.
+
+- **Phase 3 AI usage** — ChatGPT implemented prediction transactions, live standings, concurrency tests and documentation.

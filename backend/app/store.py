@@ -1,6 +1,7 @@
 """Commit the match projection and corresponding ball event atomically."""
 import json
 from datetime import datetime, timezone
+from .predictions import locked_match, settle, window
 from .cricket import initial_state, scoreboard, transition, sample_delivery
 
 def seed_demo(db):
@@ -11,7 +12,12 @@ def seed_demo(db):
 def get_matches(db):
     with db.transaction() as conn:
         rows = conn.execute("SELECT id, seq, state FROM matches ORDER BY id").fetchall()
-        return [{"id": row["id"], "seq": row["seq"], "scoreboard": scoreboard(json.loads(row["state"]))} for row in rows]
+        matches = []
+        for row in rows:
+            state = json.loads(row["state"])
+            matches.append({"id": row["id"], "seq": row["seq"], "scoreboard": scoreboard(state),
+                            "prediction_window": window(state)})
+        return matches
 
 def get_balls(db, match_id, since):
     with db.transaction() as conn:
@@ -24,13 +30,12 @@ def get_balls(db, match_id, since):
 def append_ball(db, match_id="demo", delivery=None):
     with db.transaction(write=True) as conn:
         # SQLite obtains a write lock at BEGIN IMMEDIATE; Postgres locks only this match row.
-        query = "SELECT seq, state FROM matches WHERE id=?" + (" FOR UPDATE" if conn.postgres else "")
-        row = conn.execute(query, (match_id,)).fetchone()
-        if row is None:
-            raise KeyError(match_id)
+        row = locked_match(conn, match_id)
         state, event = transition(json.loads(row["state"]), **(sample_delivery() if delivery is None else delivery))
         seq = row["seq"] + 1
         event.update(type="ball", seq=seq, matchId=match_id, timestamp=datetime.now(timezone.utc).isoformat())
+        event["prediction_window"] = window(state)
+        settle(conn, event)
         conn.execute("INSERT INTO balls(match_id, seq, cycle, innings, over_number, payload) VALUES (?, ?, ?, ?, ?, ?)",
                      (match_id, seq, event["cycle"], event["innings"], event["over"], json.dumps(event)))
         conn.execute("UPDATE matches SET seq=?, state=? WHERE id=?", (seq, json.dumps(state), match_id))

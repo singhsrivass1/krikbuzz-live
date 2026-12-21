@@ -20,7 +20,7 @@ Solid arrows are implemented. Dashed arrows are planned. Every ball is an immuta
 - `users`: unique normalized email; UUID; password hash; role.
 - `matches`: match ID, last sequence, serialized current cricket state (cycle, innings, batting stats, score).
 - `balls`: primary key (match_id, seq); cycle, innings, zero-based over, serialized delivery and score snapshot; indexed by over for predictions.
-- Planned: predictions keyed by (fan, match, cycle, innings, over); chat messages and moderation status; AI commentary separate from the authoritative ball event.
+- Predictions keyed by (fan, match, cycle, innings, over). Planned: chat messages and moderation status; AI commentary separate from the authoritative ball event.
 
 SQLite WAL and a write transaction serialize local writes. Postgres row locking serializes writers per match. RLS enabled on the Postgres tables to limit exposure through Supabase's data API; backend connects directly with its server-side database credentials. The next deployment phase must verify privileges against the actual Supabase project.
 
@@ -41,9 +41,15 @@ Both writers use Hub.deliver. A process-local lock keeps commit and publish in o
 
 Run one worker until cross-instance coordination exists. The semaphore caps concurrent stream read operations at eight. A late joiner still pays the cost of reading every requested historical event. For long-running demos use a current snapshot cursor for fresh page loads.
 
-## Phase 3 critical path
+## Predictions and standings
 
-LLM never produces authoritative figures. Derive stats deterministically from current match/cycle events; answer through allowlisted stat intents and structured evidence, refuse unsupported questions. Commentary uses immutable per-ball fields; timeouts and errors must not delay ball commit or fan-out. Explicitly distinguish AI-generated versus fallback commentary and moderation. Prediction locking and scoring must be transactional with ball writes. Chat rate limit and persistence need server-side tests.
+Prediction insertion and ball production acquire the same match lock. The writer that acquires it first establishes whether the prediction arrived in time. The unique database key handles concurrent retries. A prediction records the last committed seq at acceptance. The current over stays open until its first delivery. After that, the following over is available. An innings ending early voids any prediction for an unplayed over. A partial final over scores on its actual runs.
+
+Settlement updates only pending rows in the ball transaction. Standings sum settled rows, ordered by points then user ID. The HTTP endpoint reads the match cursor and standings in a consistent snapshot. Embedding standings in the final ball of each over makes replays deterministic and avoids a second stream cursor. Snapshot size grows with participation. At higher volumes, switch to a bounded top list plus paginated standings.
+
+## Upcoming AI and chat
+
+LLM never produces authoritative figures. Derive stats deterministically from current match/cycle events; answer through allowlisted stat intents and structured evidence, refuse unsupported questions. Commentary uses immutable per-ball fields; timeouts and errors must not delay ball commit or fan-out. Explicitly distinguish AI-generated versus fallback commentary and moderation. Chat rate limit and persistence need server-side tests.
 
 ## Deployment and scale risks
 
