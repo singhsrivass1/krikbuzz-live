@@ -2,7 +2,7 @@
 
 Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
 
-**Status: Phase 1 — backend foundation. Not yet a complete competition submission.**
+**Status: Phase 2 — live stream. Not yet a complete competition submission.**
 
 ## Run locally
 
@@ -31,11 +31,11 @@ The test suite creates disposable databases and test-only accounts. Production a
 
 ## Feature status
 
-| Requirement | Phase 1 status |
+| Requirement | Current status |
 |---|---|
 | M1 Auth and roles | Implemented; local contract tests pass |
 | M2 Sequenced score and simulator | Implemented; local tests pass |
-| M3 WebSocket fan-out / ordered reconnect | Pending |
+| M3 WebSocket fan-out / ordered reconnect | Implemented locally, public load test pending |
 | M4 Predictions / leaderboard | Pending |
 | M5 Fan chat and AI moderation | Pending |
 | M6 AI commentary and grounded Q&A | Pending |
@@ -51,3 +51,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) and [PROGRESS.md](PROGRESS.md).
 
 - **21 Dec 2026, Phase 1:** ChatGPT assisted with requirements analysis, architecture, implementation, documentation, and test execution. The author must review and understand the code before submitting. No live application AI integration is implemented yet.
 - Subsequent sessions should record AI-generated changes and actual verification outcomes.
+
+## Live stream
+
+Connect to `ws://localhost:8000/ws?matchId=demo&since=0`. Store the last applied integer seq and send it as since on reconnect. For a fresh score screen, initialize with GET /api/matches and use its seq to skip old history. Code 1008 means invalid cursor or match. Code 1013 means retry from the last applied seq with backoff.
+
+From backend, run `python -m tests.load_stream 100` for a real loopback benchmark. It starts its own Uvicorn server using temporary SQLite. TEST_POSTGRES_URL, when set, must point to an isolated test database because this test appends deliveries. CI runs 64 clients against PostgreSQL.
+
+- **Phase 2 AI usage** — ChatGPT implemented WebSockets, produced the test harness, ran local regressions and updated documentation. Public deployment verification remains open.

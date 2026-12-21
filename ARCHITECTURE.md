@@ -7,8 +7,8 @@ flowchart LR
   S[Simulator / admin] --> T[Atomic delivery transaction]
   T --> P[(Persistent event log + score projection)]
   P --> API[FastAPI REST]
-  P -. Phase 2: committed seq .-> H[WebSocket hub]
-  H -.-> F[Browser client]
+  T -->|after commit| H[WebSocket hub]
+  H --> F[Browser client]
   T -. Phase 3: asynchronous jobs .-> AI[LLM commentary]
   P -. Grounded query .-> Q[Ask API]
 ```
@@ -32,12 +32,14 @@ SQLite WAL and a write transaction serialize local writes. Postgres row locking 
 - `over` is zero-based; displayed overs use cricket notation. A delivery's `ball` is one-based; repeated position is possible for extras.
 - Signup never accepts role input. PBKDF2-HMAC-SHA256 with unique random salts and constant-time comparison; signed expiring JWT with fixed algorithm; authorization loads actual role from DB.
 - Admin bootstrap creates an admin account only if the email does not exist. It will not silently promote a fan.
-- Simulator runs in a cancellable lifespan task, with blocking SQL off the event loop. Phase 1 assumes one simulator process. Multi-instance deployment must elect a single writer or disable simulator on replicas.
+- Simulator runs in a cancellable lifespan task, with blocking SQL off the event loop. The hub assumes one simulator process. Multi-instance deployment must elect a single writer or disable simulator on replicas.
 - REST `since` is exclusive. Return all later balls ordered by seq. An in-memory-only replay buffer would lose events after a restart.
 
-## Phase 2 critical path
+## Replay and live delivery
 
-Implement a bounded per-client send queue, database-backed replay, and atomic registration/replay boundary (or a high-watermark + deduplication protocol). Slow clients should be disconnected and recover via seq; one stalled socket must not block others. Full 50-client measured test remains required.
+Both writers use Hub.deliver. A process-local lock keeps commit and publish in order. Register a bounded queue before reading the last committed sequence H. Replay (since, H] from storage in pages of 128. A single sender drains its queue after replay and ignores sequences already seen. For example, if 42 commits during registration, it may appear in both history and the queue. The cursor permits sending it once. A hole, a full queue or a three-second send timeout signals retry (1013). The client must persist only its last successfully applied seq. A disconnect watcher releases idle sockets.
+
+Run one worker until cross-instance coordination exists. The semaphore caps concurrent stream read operations at eight. A late joiner still pays the cost of reading every requested historical event. For long-running demos use a current snapshot cursor for fresh page loads.
 
 ## Phase 3 critical path
 

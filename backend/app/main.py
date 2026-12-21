@@ -3,14 +3,15 @@ import logging
 import re
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .auth import authenticated_user, create_user, issue_token, login, seed_admin
 from .config import Settings
 from .db import Database
-from .store import append_ball, get_balls, get_matches, seed_demo
+from .stream import Hub
+from .store import get_balls, get_matches, seed_demo
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +41,13 @@ class SignupBody(LoginBody):
 def create_app(settings=None):
     settings = settings or Settings.from_env()
     db = Database(settings)
+    hub = Hub(db)
 
     async def run_simulator():
         while True:
             await asyncio.sleep(settings.ball_interval)
             try:
-                await asyncio.to_thread(append_ball, db)
+                await hub.deliver()
             except Exception:
                 logger.exception("Simulator delivery failed; retrying next tick")
 
@@ -100,13 +102,18 @@ def create_app(settings=None):
             raise HTTPException(404, "Match not found")
 
     @app.post("/api/matches/{match_id}/simulate")
-    def simulate(match_id: str, user=Depends(current_user)):
+    async def simulate(match_id: str, user=Depends(current_user)):
         if user["role"] != "admin":
             raise HTTPException(403, "Administrator access required")
         try:
-            return append_ball(db, match_id)
+            return await hub.deliver(match_id)
         except KeyError:
             raise HTTPException(404, "Match not found")
+
+    @app.websocket("/ws")
+    async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80),
+                     since: int = Query(0, ge=0)):
+        await hub.serve(ws, matchId, since)
 
     return app
 

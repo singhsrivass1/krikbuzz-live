@@ -9,10 +9,18 @@ Completed:
 - Environment template, production guard, README, architecture, CI and implementation plan.
 - 10 local tests passed; 1 real PostgreSQL integration test skipped locally because TEST_POSTGRES_URL is not configured (CI service added). A separate live Uvicorn HTTP smoke test passed: health, three ordered simulated ball events, signup, and fan forbidden from admin simulation.
 
-Next session:
-- Read this file and ARCHITECTURE.md, check actual CI results, then implement M3.
-- Confirm real Postgres integration and inspect storage growth.
-- Ensure WebSocket handshake at `/ws?matchId=demo&since=seq`, replay before live, bounded queues and no gaps under concurrent connect/write.
-- Add latency and reconnect tests. No frontend, AI provider, predictions, moderation, Redis or deployment yet.
+## Phase 2
 
-Pending user-side actions: code review / walkthrough; configure hosting and provider accounts/secrets later. Keep secrets out of history. Candidate makes final submission declaration only after understanding the work.
+Phase 1 GitHub Actions run 50833337589 succeeded. Added /ws, ordered replay, bounded queues, disconnect cleanup and tests. One Uvicorn worker only. Local regression suite passed 14 tests with one PostgreSQL-only skip.
+
+Local Uvicorn / SQLite, 150 ms simulator sleep, compression off. Live latency measures server event timestamp to client receipt on the same machine. Reconnect measures opening through catch-up to the shared wave boundary, including waiting for peers. Each client reconnects twice after missing at least three events. Half abort the first connection. A separate late reader starts at seq 0 with 260 preloaded events.
+
+| Clients | Live samples | Live p95 / max ms | Reconnects | Catch-up p95 / max ms |
+|---|---:|---:|---:|---:|
+| 64 | 1920 | 11.24 / 15.23 | 128 | 183.59 / 184.76 |
+| 100 | 3000 | 11.13 / 43.74 | 200 | 267.14 / 271.05 |
+| 100 | 3000 | 8.32 / 9.67 | 200 | 194.21 / 197.92 |
+
+All 10,824 cohort events matched REST history in order. No missing or duplicate seq. These are short local runs. Public latency, production storage growth, Redis and deployment remain unverified.
+
+Next session should check the new CI run and implement transactional prediction locking, scoring and leaderboard. Keep server-authoritative stats, chat and AI separate from the delivery path. Frontend and candidate walkthrough remain pending.
