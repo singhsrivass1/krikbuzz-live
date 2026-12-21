@@ -1,0 +1,64 @@
+"""Small synchronous database boundary: SQLite for tests, Postgres for deployment."""
+import sqlite3
+from contextlib import contextmanager
+
+SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('fan','admin'))
+    )""",
+    """CREATE TABLE IF NOT EXISTS matches (
+        id TEXT PRIMARY KEY, seq INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS balls (
+        match_id TEXT NOT NULL REFERENCES matches(id), seq INTEGER NOT NULL,
+        cycle INTEGER NOT NULL, innings INTEGER NOT NULL, over_number INTEGER NOT NULL,
+        payload TEXT NOT NULL, PRIMARY KEY(match_id, seq)
+    )""",
+    """CREATE INDEX IF NOT EXISTS balls_over ON balls(match_id, cycle, innings, over_number)""",
+)
+
+class Connection:
+    def __init__(self, raw, postgres):
+        self.raw = raw
+        self.postgres = postgres
+
+    def execute(self, sql, args=()):
+        return self.raw.execute(sql.replace("?", "%s") if self.postgres else sql, args)
+
+class Database:
+    def __init__(self, settings):
+        self.url = settings.database_url
+        self.path = settings.sqlite_path
+
+    @contextmanager
+    def transaction(self, *, write=False):
+        if self.url:
+            import psycopg
+            from psycopg.rows import dict_row
+            raw = psycopg.connect(self.url, row_factory=dict_row, connect_timeout=8)
+        else:
+            raw = sqlite3.connect(self.path, timeout=10)
+            raw.row_factory = sqlite3.Row
+            raw.execute("PRAGMA foreign_keys=ON")
+            raw.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        try:
+            yield Connection(raw, bool(self.url))
+            raw.commit()
+        except BaseException:
+            raw.rollback()
+            raise
+        finally:
+            raw.close()
+
+    def initialize(self):
+        if not self.url:
+            with sqlite3.connect(self.path) as conn:
+                conn.execute("PRAGMA journal_mode=WAL")
+        with self.transaction(write=True) as conn:
+            for statement in SCHEMA:
+                conn.execute(statement)
+            if conn.postgres:
+                # Supabase Data API roles must not be able to read password hashes or write scores.
+                for table in ("users", "matches", "balls"):
+                    conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
