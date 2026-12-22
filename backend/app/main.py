@@ -1,6 +1,6 @@
 import asyncio
 import httpx
-from . import chat
+from . import chat, insights
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -60,10 +60,16 @@ def create_app(settings=None, *, moderation_transport=None):
         await asyncio.to_thread(seed_demo, db)
         await asyncio.to_thread(seed_admin, db, settings.admin_email, settings.admin_password)
         app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False)
+        app.state.editor = insights.Insights(db, settings, app.state.ai, hub.publish)
+        hub.enrich = app.state.editor.enqueue
+        worker = asyncio.create_task(app.state.editor.run())
         task = asyncio.create_task(run_simulator()) if settings.simulator_enabled else None
         try:
             yield
         finally:
+            hub.enrich = None
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
             await app.state.ai.aclose()
             if task:
                 task.cancel()
@@ -145,6 +151,15 @@ def create_app(settings=None, *, moderation_transport=None):
             await asyncio.to_thread(chat.release, db, ticket)
             raise
         return await hub.chat(match_id, user, ticket, body.text)
+
+    @app.post("/api/matches/{match_id}/ask")
+    async def ask(match_id: str, body: insights.Question):
+        return await app.state.editor.ask(match_id, body.question)
+
+    @app.get("/api/matches/{match_id}/insights")
+    def enrichment(match_id: str, since: int = Query(0, ge=0, le=2**63-1),
+                   limit: int = Query(100, ge=1, le=200)):
+        return insights.history(db, match_id, since, limit)
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80),

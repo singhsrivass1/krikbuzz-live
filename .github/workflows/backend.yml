@@ -39,3 +39,5 @@ jobs:
         run: python -m tests.load_predictions
       - name: Stress chat fan-out, moderation failures and rolling quotas on PostgreSQL
         run: python -m tests.load_chat
+      - name: Keep 64 clients live during stalled inference and verify recovery
+        run: python -m tests.load_insights

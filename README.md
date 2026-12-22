@@ -2,7 +2,7 @@
 
 Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
 
-**Status: Phase 4 — moderated fan chat. Not yet a complete competition submission.**
+**Status: Phase 5 — grounded match insights. Not yet a complete competition submission.**
 
 ## Run locally
 
@@ -38,10 +38,10 @@ The test suite creates disposable databases and test-only accounts. Production a
 | M3 WebSocket fan-out / ordered reconnect | Implemented locally, public load test pending |
 | M4 Predictions / leaderboard | API and WebSocket implementation complete, UI pending |
 | M5 Fan chat and AI moderation | Backend implemented, live model and UI verification pending |
-| M6 AI commentary and grounded Q&A | Pending |
+| M6 AI commentary and grounded Q&A | Backend implemented, live Groq check pending |
 | M7 Mobile UI / accessibility | Pending |
 | G1 Redis multi-instance | Pending; requires budget/hosting verification |
-| G2 Innings summary | Pending |
+| G2 Innings summary | Three highlights at innings close, live Groq check pending |
 | Bonuses | Pending |
 | Live deployment | Pending |
 
@@ -87,3 +87,13 @@ POST `/api/matches/demo/chat` with a bearer token and `{"text":"Great catch!"}`.
 - Run `python -m tests.live_moderation` with a configured key for six synthetic live cases. This consumes provider quota. CI uses no external model credentials.
 
 **Phase 4 AI usage** — ChatGPT implemented persistent fan chat, moderation, quota enforcement, tests and documentation. Live provider quality is pending.
+
+## Match insights
+
+POST `/api/matches/demo/ask` with `{"question":"Who is the top scorer?"}`. Responses contain answer, source and the exact match seq used. Supported English questions cover the batting innings leader (including ties), score, overs, run rate, wickets, chase target and runs needed. Unrecognized questions receive a refusal.
+
+Every ball carries immediate factual commentary. The innings-ending ball also carries a summary array of three highlights. For live AI upgrades, apply WebSocket messages of type insight by ball_seq. Only ball messages advance the reconnect cursor. On reconnect GET `/api/matches/demo/insights?since=0&limit=100` for the visible range. The original ball log remains immutable.
+
+Use a backend-only GROQ_API_KEY. In backend create an ignored .env from ../.env.example only if no .env exists. Never put the key in frontend variables, screenshots or version control. Check with `git check-ignore .env`. Start a fresh process after configuration. For deployment set the secret in the backend service environment. Run `python -m tests.live_insights` and `python -m tests.live_moderation` locally to exercise synthetic live inputs. These consume API quota. Automated tests use controlled provider transports and require no key.
+
+**Phase 5 AI usage** — ChatGPT implemented and tested the worker, constrained template generation, stat answers, highlight selection and provider failure handling. Live API output and public latency remain unverified.

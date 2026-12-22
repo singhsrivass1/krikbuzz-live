@@ -27,6 +27,7 @@ def page(db, match, since, through):
 class Hub:
     def __init__(self, db):
         self.db = db
+        self.enrich = None
         self.listeners = defaultdict(set)
         self.chat_writer = asyncio.Lock()
         self.writer = asyncio.Lock()
@@ -51,6 +52,8 @@ class Hub:
             return event
 
     def publish(self, event):
+        if self.enrich and event.get("type") == "ball":
+            self.enrich(event)
         payload = json.dumps(event)
         for queue in self.listeners.get(event["matchId"], ()):
             if queue.full():

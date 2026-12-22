@@ -32,3 +32,7 @@ Next work includes chat, moderation, commentary, grounded answers, frontend, dep
 ## Phase 4
 
 Verified Phase 3 CI. Implemented persistent chat, account-wide rolling limit, Groq adapter and bounded failure handling. Local load test delivered 65 messages to 64 sockets in order. CI includes the same harness on PostgreSQL. Provider replies are simulated in automated tests. The optional live moderation smoke test still needs a server-side key. Chat UI, public network behavior and multi-instance operation remain unverified.
+
+## Phase 5
+
+Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, three highlights per completed innings, grounded Q&A, controlled failure tests and a 64-socket inference stall test. Run tests.live_insights and tests.live_moderation with a private backend key before claiming live provider success. Next frontend work must handle chat, ball and insight message types independently and label fallback sources accurately. Keep the public endpoint and free-tier deployment checks pending.

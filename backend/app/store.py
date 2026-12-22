@@ -1,6 +1,7 @@
 """Commit the match projection and corresponding ball event atomically."""
 import json
 from datetime import datetime, timezone
+from .insights import fallback
 from .predictions import locked_match, settle, window
 from .cricket import initial_state, scoreboard, transition, sample_delivery
 
@@ -35,6 +36,7 @@ def append_ball(db, match_id="demo", delivery=None):
         seq = row["seq"] + 1
         event.update(type="ball", seq=seq, matchId=match_id, timestamp=datetime.now(timezone.utc).isoformat())
         event["prediction_window"] = window(state)
+        event.update(fallback(event))
         settle(conn, event)
         conn.execute("INSERT INTO balls(match_id, seq, cycle, innings, over_number, payload) VALUES (?, ?, ?, ?, ?, ?)",
                      (match_id, seq, event["cycle"], event["innings"], event["over"], json.dumps(event)))

@@ -24,6 +24,8 @@ async def run(folder):
     calls = []
 
     async def classify(request):
+        if "cricket editor" in json.loads(request.content)["messages"][0]["content"]:
+            return httpx.Response(503)
         text = json.loads(json.loads(request.content)["messages"][-1]["content"])["text"]
         calls.append(text)
         if text == "stall":
