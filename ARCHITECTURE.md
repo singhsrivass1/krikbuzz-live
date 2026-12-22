@@ -57,3 +57,9 @@ LLM never produces authoritative figures. Derive stats deterministically from cu
 - Full historical snapshots are currently verbose. Before continuous deployment, estimate actual PostgreSQL table/index growth and optimize event encoding without losing replay correctness.
 - At 100k clients, per-instance socket limits, memory/backpressure and outbound bandwidth become bottlenecks. Redis pub/sub distributes notifications, but durable Postgres events remain replay authority. Multi-instance free-tier capacity remains unverified.
 - Phase 1 uses a new DB connection per operation; production should add a bounded pool after measuring.
+
+## Fan chat
+
+Reserve a per-account slot under a user-row lock (SQLite uses a write transaction). Five slots are shared across rooms and expire after ten seconds. Pending calls occupy slots. A failed moderation check releases its slot. Approval refreshes the timestamp in the same transaction that inserts the message. This guards against bursts after variable inference delays. The database never waits for inference inside a transaction.
+
+A local abuse filter precedes Groq classification. The API checks the completion status and exact boolean verdict, rejecting incomplete responses and timing out after four seconds. Posting is unavailable on provider failure. A separate single-process chat writer orders insert and publish. The socket sender multiplexes live chat with sequenced balls. Reconnect chat history uses HTTP and its own cursor. A multi-worker deployment needs distributed sequencing and fan-out before it can replace this design.

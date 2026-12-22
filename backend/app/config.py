@@ -10,6 +10,8 @@ class Settings:
     production: bool = False
     simulator_enabled: bool = True
     ball_interval: float = 2.5
+    groq_key: str = field(default="", repr=False)
+    moderation_model: str = "llama-3.3-70b-versatile"
     admin_email: str = ""
     admin_password: str = ""
 
@@ -33,4 +35,6 @@ class Settings:
                    jwt_secret=secret or secrets.token_hex(32), production=production,
                    simulator_enabled=os.getenv("SIMULATOR_ENABLED", "true").lower() == "true",
                    ball_interval=interval, admin_email=os.getenv("ADMIN_EMAIL", ""),
+                   groq_key=os.getenv("GROQ_API_KEY", ""),
+                   moderation_model=os.getenv("MODERATION_MODEL", cls.moderation_model),
                    admin_password=os.getenv("ADMIN_PASSWORD", ""))

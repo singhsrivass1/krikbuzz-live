@@ -37,3 +37,5 @@ jobs:
         run: python -m tests.load_stream 64
       - name: Race predictions and verify 64 live leaderboard subscribers
         run: python -m tests.load_predictions
+      - name: Stress chat fan-out, moderation failures and rolling quotas on PostgreSQL
+        run: python -m tests.load_chat

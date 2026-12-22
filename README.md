@@ -2,7 +2,7 @@
 
 Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
 
-**Status: Phase 3 — predictions and live standings. Not yet a complete competition submission.**
+**Status: Phase 4 — moderated fan chat. Not yet a complete competition submission.**
 
 ## Run locally
 
@@ -37,7 +37,7 @@ The test suite creates disposable databases and test-only accounts. Production a
 | M2 Sequenced score and simulator | Implemented; local tests pass |
 | M3 WebSocket fan-out / ordered reconnect | Implemented locally, public load test pending |
 | M4 Predictions / leaderboard | API and WebSocket implementation complete, UI pending |
-| M5 Fan chat and AI moderation | Pending |
+| M5 Fan chat and AI moderation | Backend implemented, live model and UI verification pending |
 | M6 AI commentary and grounded Q&A | Pending |
 | M7 Mobile UI / accessibility | Pending |
 | G1 Redis multi-instance | Pending; requires budget/hosting verification |
@@ -75,3 +75,15 @@ GET `/api/matches/demo/leaderboard` returns cycle, seq and ranked leaderboard. A
 Run `python -m tests.load_predictions` from backend against temporary SQLite or an isolated TEST_POSTGRES_URL. It creates test users and a unique match, then tests real HTTP contention and 64 WebSocket listeners.
 
 - **Phase 3 AI usage** — ChatGPT implemented prediction transactions, live standings, concurrency tests and documentation.
+
+## Fan chat
+
+Set GROQ_API_KEY securely in the backend environment. MODERATION_MODEL defaults to llama-3.3-70b-versatile. Only message text is sent for classification. Without a key, ordinary posts return 503. The backend never publishes an unchecked message.
+
+POST `/api/matches/demo/chat` with a bearer token and `{"text":"Great catch!"}`. The response and WebSocket event have the same match-local id, type chat, matchId, user_id, name, text and timestamp_ms. Render fields as plain text. Keep the chat id separate from the ball seq. Connect first, buffer chat events during GET `/api/matches/demo/chat?since=42&limit=100`, then merge by id and deduplicate. Without since, GET returns the latest 50 by default. Continue paging until caught up.
+
+- 422 for invalid or blocked messages, 429 with Retry-After for rate limits, 503 for unavailable moderation.
+- From backend, run `python -m tests.load_chat` for real HTTP/WebSocket traffic with simulated provider replies. Use only an isolated test database.
+- Run `python -m tests.live_moderation` with a configured key for six synthetic live cases. This consumes provider quota. CI uses no external model credentials.
+
+**Phase 4 AI usage** — ChatGPT implemented persistent fan chat, moderation, quota enforcement, tests and documentation. Live provider quality is pending.

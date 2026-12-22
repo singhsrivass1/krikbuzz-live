@@ -28,3 +28,7 @@ All 10,824 cohort events matched REST history in order. No missing or duplicate 
 Verified Phase 2 CI. Added prediction windows, unique fan choices, automatic settlement and replayable leaderboard snapshots. Local SQLite test accepted one of 64 simultaneous competing choices, rejected 256 late writes and checked 64 live subscribers across four overs. CI runs the same contention harness with PostgreSQL. See Actions for results.
 
 Next work includes chat, moderation, commentary, grounded answers, frontend, deployment and public latency testing. Candidate walkthrough still pending.
+
+## Phase 4
+
+Verified Phase 3 CI. Implemented persistent chat, account-wide rolling limit, Groq adapter and bounded failure handling. Local load test delivered 65 messages to 64 sockets in order. CI includes the same harness on PostgreSQL. Provider replies are simulated in automated tests. The optional live moderation smoke test still needs a server-side key. Chat UI, public network behavior and multi-instance operation remain unverified.

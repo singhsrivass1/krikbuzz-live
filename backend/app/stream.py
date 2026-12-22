@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from fastapi import WebSocket, WebSocketDisconnect
 
 from .store import append_ball
+from .chat import save
 
 
 def head(db, match):
@@ -27,13 +28,20 @@ class Hub:
     def __init__(self, db):
         self.db = db
         self.listeners = defaultdict(set)
+        self.chat_writer = asyncio.Lock()
         self.writer = asyncio.Lock()
         self.readers = asyncio.Semaphore(8)
 
     async def deliver(self, match="demo"):
+        return await self.commit(self.writer, append_ball, self.db, match)
+
+    async def chat(self, match, user, ticket, text):
+        return await self.commit(self.chat_writer, save, self.db, match, user, ticket, text)
+
+    async def commit(self, lock, operation, *args):
         # A cancelled HTTP request must not leave a committed ball unpublished.
-        async with self.writer:
-            task = asyncio.create_task(asyncio.to_thread(append_ball, self.db, match))
+        async with lock:
+            task = asyncio.create_task(asyncio.to_thread(operation, *args))
             try:
                 event = await asyncio.shield(task)
             except asyncio.CancelledError:
@@ -51,7 +59,7 @@ class Hub:
                     queue.get_nowait()
                 queue.put_nowait(None)
             else:
-                queue.put_nowait((event["seq"], payload))
+                queue.put_nowait((event.get("seq"), payload))
 
     @contextmanager
     def subscribe(self, match):
@@ -81,6 +89,9 @@ class Hub:
             if item is None:
                 return 1013
             seq, payload = item
+            if seq is None:  # chat has its own history cursor
+                await asyncio.wait_for(ws.send_text(payload), 3)
+                continue
             if seq <= cursor:
                 continue
             if seq != cursor + 1:

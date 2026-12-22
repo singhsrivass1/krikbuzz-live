@@ -1,4 +1,6 @@
 import asyncio
+import httpx
+from . import chat
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -39,7 +41,7 @@ class SignupBody(LoginBody):
             raise ValueError("Name is required")
         return value.strip()
 
-def create_app(settings=None):
+def create_app(settings=None, *, moderation_transport=None):
     settings = settings or Settings.from_env()
     db = Database(settings)
     hub = Hub(db)
@@ -57,10 +59,12 @@ def create_app(settings=None):
         await asyncio.to_thread(db.initialize)
         await asyncio.to_thread(seed_demo, db)
         await asyncio.to_thread(seed_admin, db, settings.admin_email, settings.admin_password)
+        app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False)
         task = asyncio.create_task(run_simulator()) if settings.simulator_enabled else None
         try:
             yield
         finally:
+            await app.state.ai.aclose()
             if task:
                 task.cancel()
                 try:
@@ -126,6 +130,21 @@ def create_app(settings=None):
             return leaderboard(db, match_id)
         except KeyError:
             raise HTTPException(404, "Match not found")
+
+    @app.get("/api/matches/{match_id}/chat")
+    def chat_history(match_id: str, since: int | None = Query(None, ge=0, le=2**63-1),
+                     limit: int = Query(50, ge=1, le=100)):
+        return chat.history(db, match_id, since, limit)
+
+    @app.post("/api/matches/{match_id}/chat")
+    async def send_chat(match_id: str, body: chat.Message, user=Depends(current_user)):
+        ticket = await asyncio.to_thread(chat.reserve, db, match_id, user["id"])
+        try:
+            await chat.moderate(app.state.ai, settings, body.text)
+        except BaseException:
+            await asyncio.to_thread(chat.release, db, ticket)
+            raise
+        return await hub.chat(match_id, user, ticket, body.text)
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80),
