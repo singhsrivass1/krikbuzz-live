@@ -1,6 +1,6 @@
 """Small synchronous database boundary: SQLite for tests, Postgres for deployment."""
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS users (
@@ -74,7 +74,7 @@ class Database:
 
     def initialize(self):
         if not self.url:
-            with sqlite3.connect(self.path) as conn:
+            with closing(sqlite3.connect(self.path)) as conn:
                 conn.execute("PRAGMA journal_mode=WAL")
         with self.transaction(write=True) as conn:
             for statement in SCHEMA:
