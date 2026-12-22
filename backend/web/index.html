@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krikbuzz Live · Match centre</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/stadium.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="brand" href="/" aria-label="Krikbuzz Live home"><i></i>Krikbuzz<span>Live</span></a>
+<nav><a href="/" aria-current="page">Match centre</a><button id="ranks"><b data-icon="cup"></b>Leaderboard</button></nav>
+<div class="account"><button id="simulate" hidden>+ Ball</button><button id="auth">Sign in</button></div>
+</div></header>
+<main class="wrap">
+<section class="hero" aria-label="Live match scoreboard">
+<canvas aria-hidden="true" id="stadium" width="1500" height="520"></canvas>
+<div class="info">
+<div class="meta"><strong id="status" role="status">Connecting</strong> T20 <i></i> <span id="innings">Demo match</span> <i></i> Simulated</div>
+<div class="team"><div id="crest" class="crest"></div><h1 id="bat">Loading match…</h1></div>
+<div class="score"><strong id="score">–</strong><span id="overs"></span></div>
+<div id="opponent"></div>
+</div>
+<div class="strip"><div id="recent"><span>This over</span><div id="balls"></div></div><div id="rate">CRR <strong id="crr">–</strong></div></div>
+</section>
+<div id="notice" role="status"></div>
+<div class="columns">
+<section class="panel content">
+<div class="tabs" role="group" aria-label="Match views">
+<button data-view="feed" aria-pressed="true">Commentary</button>
+<button data-view="card">Scorecard</button>
+<button data-view="chat">Fan chat</button>
+<button class="mobile" data-view="predict">Predict</button>
+<button class="mobile" data-view="ask">Ask AI</button>
+</div>
+<section id="feed"><div class="feedTop"><h2>Ball by ball</h2><button id="filter" aria-pressed="false">Highlights only <i></i></button></div>
+<div id="summary"></div><div id="rows" role="list"></div></section>
+<section hidden id="card"><h2>Batting scorecard</h2><div id="stats"></div></section>
+<section hidden id="chat"><h2>Fan chat</h2><div id="messages" role="log"></div>
+<form id="post"><input required maxlength="500" aria-label="Chat message" placeholder="Join the conversation…"><button class="primary">Send</button></form><p role="status" id="chatResult"></p></section>
+</section>
+<aside>
+<section class="panel" id="predict">
+<h2><b data-icon="target"></b>Predict the over</h2>
+<p id="window">Waiting for the next over…</p>
+<div id="picks"><button data-bucket="0-5">0–5</button><button data-bucket="6-10">6–10</button><button data-bucket="11+">11+</button></div>
+<button class="primary" id="lock" disabled>Lock prediction</button>
+<small id="prediction" role="status">Exact +10 pts · Adjacent +3 pts</small>
+</section>
+<section class="panel" id="ask">
+<h2><b data-icon="stars"></b>Ask the match</h2>
+<div id="prompts"><button>Top scorer?</button><button>Run rate?</button><button>Wickets lost?</button></div>
+<form id="question"><input aria-label="Ask a question" placeholder="Ask about this innings…" maxlength="300" required><button class="primary" aria-label="Send question" data-icon="arrow"></button></form>
+<p id="answer" role="status"></p>
+</section>
+</aside>
+</div>
+</main>
+<dialog id="modal" aria-labelledby="heading"><button aria-label="Close" id="close">×</button><h2 id="heading"></h2>
+<form id="login"><label id="nameLabel" hidden>Name<input name="name" autocomplete="name" maxlength="80"></label>
+<label>Email<input type="email" name="email" autocomplete="email" required></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+<button class="primary" id="submit">Sign in</button><button type="button" id="switch">New here? Create an account</button><p role="alert" id="error"></p></form>
+<div id="ranking"></div><button class="primary" id="logout">Sign out</button></dialog>
+</body></html>

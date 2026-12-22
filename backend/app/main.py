@@ -166,6 +166,9 @@ def create_app(settings=None, *, moderation_transport=None):
                      since: int = Query(0, ge=0)):
         await hub.serve(ws, matchId, since)
 
+    from pathlib import Path
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "web", html=True), name="web")
     return app
 
 app = create_app()
