@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from contextlib import contextmanager
 
+from anyio import CancelScope
 from fastapi import WebSocket, WebSocketDisconnect
 
 from .store import append_ball
@@ -129,4 +130,6 @@ class Hub:
             finally:
                 sender.cancel()
                 receiver.cancel()
-                await asyncio.gather(sender, receiver, return_exceptions=True)
+                # A disconnect can cancel the ASGI scope while its two child tasks exit.
+                with CancelScope(shield=True):
+                    await asyncio.gather(sender, receiver, return_exceptions=True)
