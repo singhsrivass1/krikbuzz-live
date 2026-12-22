@@ -42,7 +42,12 @@ function renderScore(){
  $('crest').textContent=s.batting_team[0]
  $('crest').classList.toggle('delhi',s.innings===2)
  $('innings').textContent=s.innings===1?'1st innings':'2nd innings'
- $('score').textContent=s.runs+'/'+s.wickets
+ const nextScore=s.runs+'/'+s.wickets
+ if($('score').textContent!==nextScore){
+  $('score').textContent=nextScore
+  $('score').classList.add('pulse')
+  $('score').onanimationend=()=>$('score').classList.remove('pulse')
+ }
  $('overs').textContent=s.overs+' / 20 ov'
  $('crr').textContent=s.run_rate.toFixed(2)
  let detail=s.target===null?'':s.complete?(s.runs>=s.target?' · Chase won':s.runs===s.first_innings?' · Tie':' · Chase lost'):' · Need '+(s.target-s.runs)+' off '+(120-s.legal_balls)
@@ -181,12 +186,15 @@ $('lock').onclick=async()=>{
  finally{busy=false;renderPrediction();if(error)$('prediction').textContent=error}
 }
 function setUser(data){
+ const previousPick=pick
+ const wasGuest=!session
  session=data
  if(data)sessionStorage.setItem('session',JSON.stringify(data))
  else sessionStorage.removeItem('session')
  $('auth').textContent=data?data.user.name:'Sign in'
  $('simulate').hidden=data?.user.role!=='admin'
  renderPrediction()
+ if(wasGuest&&data&&previousPick){pick=previousPick;renderPrediction()}
 }
 function openModal(kind){
  modal=kind

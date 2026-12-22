@@ -71,3 +71,9 @@ Ball transactions include an immediate factual line and, at innings close, three
 The provider generates reusable phrasing per outcome, with literal placeholders verified against a small grammar. Player names and the delivery outcome come exclusively from that event. New balls rotate through validated templates to control quota. A summary request ranks three distinct facts including the final score. The Q&A endpoint reads one consistent match snapshot and matches a supported question. It permits the model to choose only a server-computed answer by index. Invented answer fields, invalid indices and incomplete responses fall back to local text. This constrains coverage to known phrasings. It cannot predict outcomes or answer external trivia.
 
 Before public release, add per-user Q&A quotas and monitor actual provider limits. A four-request inference semaphore bounds concurrency but does not limit cumulative usage. Keep moderation available when sizing the quota.
+
+## Web client
+
+FastAPI mounts the static frontend after all application routes. Relative API paths and same-origin WebSocket connections avoid a separate proxy. The first request reads the current match and starts replay up to 40 balls behind. The visible feed retains 60 recent balls. On interruption, the client requests every event after its last applied seq and ignores duplicate deliveries. Chat uses its own id. An insight is keyed by ball_seq and can arrive before the corresponding history item. Recent history is refreshed on reconnect. Leaderboard snapshots have a sequence guard.
+
+Tokens are scoped to browser session storage and must be protected against cross-site scripting. Dynamic names, chat text and API answers are inserted as text. The browser holds no Groq key. Prediction state is cached per fan, cycle, innings and over. Server enforcement remains authoritative on other devices. No service worker or multi-instance transport yet.

@@ -1,13 +1,10 @@
 """End-to-end browser checks using an isolated server and synthetic provider."""
-import asyncio
-import base64
 import json
 import socket
 import sys
 import tempfile
 import threading
 import time
-from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -44,6 +41,8 @@ def exercise(server_url, engine):
         expect(page.locator(".entry")).to_have_count(12)
         for width in (320,360,390,430,768,800,801,1024,1280,1440):
             page.set_viewport_size({"width":width,"height":840})
+            expect(page.locator("#balls .chip:visible")).to_have_count(6)
+            assert page.locator("#balls").evaluate("el=>el.scrollWidth<=el.clientWidth+1"), width
             for tab in ("card","chat","predict","ask","feed"):
                 if width<=800 or tab not in ("predict","ask"):
                     page.locator(f'[data-view="{tab}"]').click()
@@ -53,10 +52,6 @@ def exercise(server_url, engine):
             page.evaluate("scrollTo(0,0)")
             if width in (320,390,1280):
                 page.screenshot(path=f"{engine}-{width}.png")
-                if engine=="chromium" and width!=320:
-                    data=base64.b64encode(page.screenshot(type="jpeg",quality=65)).decode()
-                    for n in range(0,len(data),6000):
-                        print(f"PREVIEW{width} "+data[n:n+6000])
         print(engine,"layout passed, 10 viewport sizes")
         page.set_viewport_size({"width":390,"height":844})
         page.click("#filter")
@@ -105,7 +100,7 @@ def exercise(server_url, engine):
         expect(page.locator("#ranking")).to_contain_text("Test Fan")
         expect(page.locator("#ranking td").last).to_have_text("10")
         page.keyboard.press("Escape")
-        # Hold the next native reconnect until three deliveries have committed.
+        # Capture the reconnect cursor while three deliveries are committed.
         page.evaluate("""() => {
           const Original=window.WebSocket
           window.WebSocket=class extends Original {constructor(url){super(url);window.lastURL=url}}
@@ -127,6 +122,8 @@ def exercise(server_url, engine):
         page.fill("[name=email]","admin@example.test")
         page.fill("[name=password]","fixture-admin-password")
         page.click("#submit")
+        page.set_viewport_size({"width":320,"height":760})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.click("#simulate")
         expect(page.locator(".entry")).to_have_count(22)
         with patch("app.store.sample_delivery",return_value={"wicket":True}):

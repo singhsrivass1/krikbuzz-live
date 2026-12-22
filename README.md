@@ -2,7 +2,7 @@
 
 Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
 
-**Status: Phase 5 — grounded match insights. Not yet a complete competition submission.**
+**Status: Phase 6 — mobile match centre. Not yet a complete competition submission.**
 
 ## Run locally
 
@@ -18,7 +18,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open [API docs](http://localhost:8000/docs). The simulator generates a delivery every approximately 2.5 seconds by default. It loops two simulated 20-over innings indefinitely; a new cycle never resets the stream sequence. SQLite is for local use only. Set a Supabase Postgres session-pooler URL and stable JWT secret for deployment. Never commit `.env`.
+Open the [match centre](http://localhost:8000/) or [API docs](http://localhost:8000/docs). The simulator generates a delivery every approximately 2.5 seconds by default. It loops two simulated 20-over innings indefinitely; a new cycle never resets the stream sequence. SQLite is for local use only. Set a Supabase Postgres session-pooler URL and stable JWT secret for deployment. Never commit `.env`.
 
 ```bash
 curl http://localhost:8000/api/health
@@ -36,10 +36,10 @@ The test suite creates disposable databases and test-only accounts. Production a
 | M1 Auth and roles | Implemented; local contract tests pass |
 | M2 Sequenced score and simulator | Implemented; local tests pass |
 | M3 WebSocket fan-out / ordered reconnect | Implemented locally, public load test pending |
-| M4 Predictions / leaderboard | API and WebSocket implementation complete, UI pending |
-| M5 Fan chat and AI moderation | Backend implemented, live model and UI verification pending |
+| M4 Predictions / leaderboard | Integrated with match centre |
+| M5 Fan chat and AI moderation | Fan chat integrated, live model verification pending |
 | M6 AI commentary and grounded Q&A | Backend implemented, live Groq check pending |
-| M7 Mobile UI / accessibility | Pending |
+| M7 Mobile UI / accessibility | Responsive web client, keyboard controls, live status and browser tests |
 | G1 Redis multi-instance | Pending; requires budget/hosting verification |
 | G2 Innings summary | Three highlights at innings close, live Groq check pending |
 | Bonuses | Pending |
@@ -97,3 +97,20 @@ Every ball carries immediate factual commentary. The innings-ending ball also ca
 Use a backend-only GROQ_API_KEY. In backend create an ignored .env from ../.env.example only if no .env exists. Never put the key in frontend variables, screenshots or version control. Check with `git check-ignore .env`. Start a fresh process after configuration. For deployment set the secret in the backend service environment. Run `python -m tests.live_insights` and `python -m tests.live_moderation` locally to exercise synthetic live inputs. These consume API quota. Automated tests use controlled provider transports and require no key.
 
 **Phase 5 AI usage** — ChatGPT implemented and tested the worker, constrained template generation, stat answers, highlight selection and provider failure handling. Live API output and public latency remain unverified.
+
+## Browser checks
+
+The web client ships under backend/web. No Node server or frontend environment file is needed. FastAPI serves the UI, REST endpoints and WebSocket at one origin. Open the root URL and sign up as a fan. Only a configured admin can see the extra delivery control.
+
+From backend, install Playwright separately for end-to-end tests:
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium webkit
+python -m tests.browser_ui chromium
+python -m tests.browser_ui webkit
+```
+
+The checks use a disposable server, test-only accounts, controlled deliveries and simulated provider replies. Screenshots are uploaded by the browser jobs. Run tests only against the disposable fixtures. Public latency, live inference and physical phone testing are separate checks.
+
+**Phase 6 AI usage** — ChatGPT built the mobile interface, original stadium artwork, stream handlers and browser tests.

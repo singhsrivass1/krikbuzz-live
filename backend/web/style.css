@@ -116,4 +116,21 @@ canvas,.hero:after{width:100%;height:calc(100% - 50px)}
 #opponent{font-size:13px}.score{font-size:15px}#card,#chat,aside section{padding:18px}
 #simulate{font-size:12px}h2{font-size:17px}
 }
-@media(max-width:390px){.brand span{display:none}.meta{gap:5px;font-size:11px}.tabs{padding:0 8px}.strip{padding:0 9px}#recent span{display:none}.info{padding:16px}}
+@media(max-width:390px){.brand span{display:inline}.meta{gap:5px;font-size:11px}.tabs{padding:0 8px}.strip{padding:0 9px}#recent>span{display:none}.info{padding:16px}}
+@media(max-width:800px){
+ canvas{object-fit:cover;object-position:67% center}
+ .tabs button{min-height:54px}
+ #auth{max-width:78px}
+ #recent{flex:1}
+ #balls{min-height:26px}
+}
+@media(max-width:360px){
+ .brand span{display:none}
+ #auth{max-width:67px;padding:0 7px}
+ .account{gap:4px}
+ .bar{gap:4px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .pulse{animation:score .38s ease-out}
+ @keyframes score{from{color:#abf8d7;transform:translateY(-3px)}to{color:white;transform:none}}
+}

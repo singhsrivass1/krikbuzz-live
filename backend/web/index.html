@@ -11,7 +11,7 @@
 <body>
 <header><div class="wrap bar">
 <a class="brand" href="/" aria-label="Krikbuzz Live home"><i></i>Krikbuzz<span>Live</span></a>
-<nav><a href="/" aria-current="page">Match centre</a><button id="ranks"><b data-icon="cup"></b>Leaderboard</button></nav>
+<nav><a href="/" aria-current="page">Match centre</a><button id="ranks" aria-label="Leaderboard"><b data-icon="cup"></b>Leaderboard</button></nav>
 <div class="account"><button id="simulate" hidden>+ Ball</button><button id="auth">Sign in</button></div>
 </div></header>
 <main class="wrap">
@@ -20,10 +20,10 @@
 <div class="info">
 <div class="meta"><strong id="status" role="status">Connecting</strong> T20 <i></i> <span id="innings">Demo match</span> <i></i> Simulated</div>
 <div class="team"><div id="crest" class="crest"></div><h1 id="bat">Loading match…</h1></div>
-<div class="score"><strong id="score">–</strong><span id="overs"></span></div>
+<div class="score" role="status" aria-atomic="true"><strong id="score">–</strong><span id="overs"></span></div>
 <div id="opponent"></div>
 </div>
-<div class="strip"><div id="recent"><span>This over</span><div id="balls"></div></div><div id="rate">CRR <strong id="crr">–</strong></div></div>
+<div class="strip"><div id="recent"><span>This over</span><div id="balls" role="group" aria-label="Deliveries in this over"></div></div><div id="rate">CRR <strong id="crr">–</strong></div></div>
 </section>
 <div id="notice" role="status"></div>
 <div class="columns">

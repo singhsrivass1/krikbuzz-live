@@ -36,3 +36,7 @@ Verified Phase 3 CI. Implemented persistent chat, account-wide rolling limit, Gr
 ## Phase 5
 
 Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, three highlights per completed innings, grounded Q&A, controlled failure tests and a 64-socket inference stall test. Run tests.live_insights and tests.live_moderation with a private backend key before claiming live provider success. Next frontend work must handle chat, ball and insight message types independently and label fallback sources accurately. Keep the public endpoint and free-tier deployment checks pending.
+
+## Phase 6
+
+Added a same-origin HTML/CSS/JavaScript frontend with a canvas stadium, match scoreboard, commentary and summary updates, batting card, predictions, standings, chat, authentication, admin simulation and grounded questions. Automated browser checks run against controlled fixtures. See the latest Actions run for browser screenshots and results. Next verify Groq, storage sizing and a public deployment, then repeat real network checks and rehearse the walkthrough.
