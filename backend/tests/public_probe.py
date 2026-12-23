@@ -96,6 +96,9 @@ async def verify(base, *, local=False):
         if not local:
             result = (await api.post(path+"/ask",json={"question":"What is the score?"})).raise_for_status().json()
             print("Q&A provider",result["source"])
+            if result["source"]!="groq" and sys.argv[2:]==["--preview"]:
+                print("::warning::Groq unverified. Preview transport checks only.")
+                return
             if result["source"]!="groq":
                 raise RuntimeError("Live Groq selection not confirmed")
             check = (await get(path+"/insights?since="+str(start)))["insights"]

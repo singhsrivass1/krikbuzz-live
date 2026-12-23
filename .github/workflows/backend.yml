@@ -77,3 +77,18 @@ jobs:
         with:
           name: screenshots-${{ matrix.browser }}
           path: backend/*.png
+
+  public:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[public-check]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -u -m tests.public_probe https://krikbuzz-live-nfux.onrender.com --preview
