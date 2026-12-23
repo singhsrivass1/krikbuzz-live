@@ -27,7 +27,14 @@ async def verify(base, *, local=False):
             server = (await get("/api/clock"))["unix_ms"]
             b = time.time()*1000
             samples.append((b-a,server-(a+b)/2))
-        rtt,offset = min(samples)
+        # CI uses one OS clock. For a remote host intersect all offset bounds:
+        # the server timestamp must lie between sending the request and receiving it.
+        low = max(mid - duration/2 for duration,mid in samples)
+        high = min(mid + duration/2 + 1 for duration,mid in samples)
+        if low > high:
+            raise RuntimeError("Clock changed during calibration")
+        offset = 0 if local else (low+high)/2
+        uncertainty = 0 if local else (high-low)/2
 
         async def head():
             return next(m["seq"] for m in await get("/api/matches") if m["id"]=="demo")
@@ -81,8 +88,10 @@ async def verify(base, *, local=False):
         print("64 clients, 1280 live samples, 64 reconnects, all streams match REST")
         print("p50/p95/p99/max ms", [round(latencies[math.ceil(len(latencies)*p/100)-1],2)
                                       for p in (50,95,99,100)])
-        print("clock uncertainty ms", round(rtt/2+1,2), "max catch-up ms",round(max(recovery),2))
-        if max(latencies)+rtt/2+1 >= 1000:
+        print("clock uncertainty ms", round(uncertainty,2), "max catch-up ms",round(max(recovery),2))
+        if min(latencies)+uncertainty < 0:
+            raise RuntimeError("Clock skew exceeds calibration bounds")
+        if max(latencies)+uncertainty >= 1000:
             raise RuntimeError("Cannot establish subsecond delivery for every sample")
         if not local:
             result = (await api.post(path+"/ask",json={"question":"What is the score?"})).raise_for_status().json()
