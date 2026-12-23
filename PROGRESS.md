@@ -40,3 +40,7 @@ Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, thre
 ## Phase 6
 
 Added a same-origin HTML/CSS/JavaScript frontend with a canvas stadium, match scoreboard, commentary and summary updates, batting card, predictions, standings, chat, authentication, admin simulation and grounded questions. Automated browser checks run against controlled fixtures. See the latest Actions run for browser screenshots and results. Next verify Groq, storage sizing and a public deployment, then repeat real network checks and rehearse the walkthrough.
+
+## Phase 7 preparation
+
+AI-assisted deployment setup includes a free Render blueprint, PostgreSQL pool, server clock and bounded public probe. CI fixtures do not verify the deployed endpoint, Supabase or Groq. External provisioning, credentials, real model checks, storage sizing and public testing remain separate release gates.

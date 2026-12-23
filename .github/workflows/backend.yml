@@ -41,6 +41,8 @@ jobs:
         run: python -m tests.load_chat
       - name: Keep 64 clients live during stalled inference and verify recovery
         run: python -m tests.load_insights
+      - name: Validate deployment probe against isolated Postgres fixture
+        run: python -m tests.probe_fixture
   windows:
     runs-on: windows-latest
     defaults:

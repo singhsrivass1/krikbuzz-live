@@ -1,4 +1,5 @@
 import asyncio
+import time
 import httpx
 from . import chat, insights
 import logging
@@ -78,6 +79,8 @@ def create_app(settings=None, *, moderation_transport=None):
                 except asyncio.CancelledError:
                     pass
 
+            await asyncio.to_thread(db.close)
+
     app = FastAPI(title="Krikbuzz Live", version="0.1.0", lifespan=lifespan)
     app.state.db = db
     bearer = HTTPBearer(auto_error=False)
@@ -86,6 +89,10 @@ def create_app(settings=None, *, moderation_transport=None):
         if credentials is None:
             raise HTTPException(401, "Bearer token required", headers={"WWW-Authenticate": "Bearer"})
         return authenticated_user(db, settings.jwt_secret, credentials.credentials)
+
+    @app.get("/api/clock")
+    async def clock():
+        return {"unix_ms": time.time_ns() // 1_000_000}
 
     @app.get("/api/health")
     def health():

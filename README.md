@@ -114,3 +114,11 @@ python -m tests.browser_ui webkit
 The checks use a disposable server, test-only accounts, controlled deliveries and simulated provider replies. Screenshots are uploaded by the browser jobs. Run tests only against the disposable fixtures. Public latency, live inference and physical phone testing are separate checks.
 
 **Phase 6 AI usage** — ChatGPT built the mobile interface, original stadium artwork, stream handlers and browser tests.
+
+## Free deployment and verification
+
+Use render.yaml in the repository root for a single Free Singapore web service. Check the account's remaining free hours and bandwidth first. Use a fresh dedicated Supabase Free project in Singapore. Supply its session pooler PostgreSQL URI on port 5432 as DATABASE_URL with the password URL-encoded. Production requires TLS. Tables are created at startup with RLS. Never reuse a database with unrelated public tables. The backend maintains up to six connections. Supply GROQ_API_KEY, ADMIN_EMAIL and a unique ADMIN_PASSWORD of at least 12 characters via Render's secret fields. JWT_SECRET is generated automatically. Never commit environment files or expose server credentials in client-side variables.
+
+Verify health, real provider outputs and persistence after redeploy. In backend run `python -m tests.public_probe https://YOUR-KRIKBUZZ-SERVICE.onrender.com` against your own krikbuzz-live service. The probe requests 64 sockets twice, measures delivery time using the server clock, checks ordered replay and asks a single score question. It reads source markers for commentary and Q&A. Use the separate live moderation and insights checks for model quality. CI runs the probe on an isolated fixture without external inference.
+
+Free hosting can sleep and quota exhaustion can interrupt the demo. Review database size and egress before launch and regularly during judging. The current simulator stores every ball and has no automatic retention policy. Manual deploys are enabled to control build usage.

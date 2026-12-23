@@ -51,20 +51,32 @@ class Database:
     def __init__(self, settings):
         self.url = settings.database_url
         self.path = settings.sqlite_path
+        self.pool = None
+        if self.url:
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+            self.pool = ConnectionPool(
+                self.url, open=False, min_size=1, max_size=6, timeout=8,
+                kwargs={"row_factory": dict_row, "connect_timeout": 8, "sslmode": "require" if settings.production else "prefer"},
+                check=ConnectionPool.check_connection,
+            )
+
+    def close(self):
+        if self.pool:
+            self.pool.close()
 
     @contextmanager
     def transaction(self, *, write=False):
-        if self.url:
-            import psycopg
-            from psycopg.rows import dict_row
-            raw = psycopg.connect(self.url, row_factory=dict_row, connect_timeout=8)
-        else:
-            raw = sqlite3.connect(self.path, timeout=10)
+        if self.pool:
+            with self.pool.connection() as raw:
+                yield Connection(raw, True)
+            return
+        raw = sqlite3.connect(self.path, timeout=10)
+        try:
             raw.row_factory = sqlite3.Row
             raw.execute("PRAGMA foreign_keys=ON")
             raw.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        try:
-            yield Connection(raw, bool(self.url))
+            yield Connection(raw, False)
             raw.commit()
         except BaseException:
             raw.rollback()
@@ -73,6 +85,8 @@ class Database:
             raw.close()
 
     def initialize(self):
+        if self.pool and self.pool.closed:
+            self.pool.open(wait=True, timeout=15)
         if not self.url:
             with closing(sqlite3.connect(self.path)) as conn:
                 conn.execute("PRAGMA journal_mode=WAL")
