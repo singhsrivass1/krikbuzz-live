@@ -44,3 +44,19 @@ Added a same-origin HTML/CSS/JavaScript frontend with a canvas stadium, match sc
 ## Phase 7 preparation
 
 AI-assisted deployment setup includes a free Render blueprint, PostgreSQL pool, server clock and bounded public probe. CI fixtures do not verify the deployed endpoint, Supabase or Groq. External provisioning, credentials, real model checks, storage sizing and public testing remain separate release gates.
+
+
+## 23–24 Dec 2026 — public preview and deployment preparation
+
+[Public preview run](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51247075324) recorded 64 clients, 1,280 live samples and 64 reconnects matching REST. Median 143.37 ms, p95 493.22 ms, maximum 604.43 ms, clock uncertainty 119.41 ms. Maximum catch-up 2804.91 ms. The preview explicitly reported fallback Q&A. These measurements predate the database change.
+
+ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgres provisioning, the production Blueprint, GPT-OSS configuration, request throttling and answer source labels. Never infer live AI quality from mocked CI tests.
+
+### Candidate walkthrough
+
+1. Open the match centre in two tabs. Compare deliveries, switch to the scorecard, and reconnect one tab. Explain why only the ball sequence advances the replay cursor.
+2. Create a fan account, predict the next over and watch settlement. Show duplicate/late rejection and the leaderboard.
+3. Compare a run-rate answer with its ball number. Try an unsupported future prediction and explain the refusal. Identify fallback labels.
+4. Show a benign chat message and moderation handling. Keep admin credentials off camera. Explain why the single worker and expiring free database limit this demo.
+
+Deployment checkpoint: [application CI](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510114040). The Blueprint was planned against 2defe72. Verify its sync status in Render before relying on PostgreSQL. After deployment, verify account persistence, moderation, and the strict public probe without --preview. The free database expires 23 January 2027. No competition submission has been made by this workflow.

@@ -2,7 +2,9 @@
 
 Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
 
-**Status: Phase 6 — mobile match centre. Not yet a complete competition submission.**
+[Open the simulated match](https://krikbuzz-live-nfux.onrender.com/) · [CI results](https://github.com/singhsrivass1/krikbuzz-live/actions)
+
+The free instance can take time to wake up. No sign-in is required to watch, inspect the scorecard or ask a match question.
 
 ## Run locally
 
@@ -18,7 +20,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open the [match centre](http://localhost:8000/) or [API docs](http://localhost:8000/docs). The simulator generates a delivery every approximately 2.5 seconds by default. It loops two simulated 20-over innings indefinitely; a new cycle never resets the stream sequence. SQLite is for local use only. Set a Supabase Postgres session-pooler URL and stable JWT secret for deployment. Never commit `.env`.
+Open the [match centre](http://localhost:8000/) or [API docs](http://localhost:8000/docs). The simulator generates a delivery every approximately 2.5 seconds by default. It loops two simulated 20-over innings indefinitely; a new cycle never resets the stream sequence. SQLite is for local use only. Set a dedicated PostgreSQL URL and stable JWT secret for deployment. Never commit `.env`.
 
 ```bash
 curl http://localhost:8000/api/health
@@ -27,7 +29,7 @@ curl 'http://localhost:8000/api/matches/demo/balls?since=0'
 python -m unittest discover -s tests -v
 ```
 
-The test suite creates disposable databases and test-only accounts. Production admin credentials are supplied through environment variables (not a public demo password). Fan signup is open. No production credentials are currently configured.
+The test suite creates disposable databases and test-only accounts. Production admin credentials are supplied through environment variables (not a public demo password). Fan signup is open. Never publish admin passwords or connection strings.
 
 ## Feature status
 
@@ -35,7 +37,7 @@ The test suite creates disposable databases and test-only accounts. Production a
 |---|---|
 | M1 Auth and roles | Implemented; local contract tests pass |
 | M2 Sequenced score and simulator | Implemented; local tests pass |
-| M3 WebSocket fan-out / ordered reconnect | Implemented locally, public load test pending |
+| M3 WebSocket fan-out / ordered reconnect | 64-client public preview passed on 23 Dec 2026, see PROGRESS.md |
 | M4 Predictions / leaderboard | Integrated with match centre |
 | M5 Fan chat and AI moderation | Fan chat integrated, live model verification pending |
 | M6 AI commentary and grounded Q&A | Backend implemented, live Groq check pending |
@@ -78,7 +80,7 @@ Run `python -m tests.load_predictions` from backend against temporary SQLite or 
 
 ## Fan chat
 
-Set GROQ_API_KEY securely in the backend environment. MODERATION_MODEL defaults to llama-3.3-70b-versatile. Only message text is sent for classification. Without a key, ordinary posts return 503. The backend never publishes an unchecked message.
+Set GROQ_API_KEY securely in the backend environment. MODERATION_MODEL defaults to openai/gpt-oss-20b. Only message text is sent for classification. Without a key, ordinary posts return 503. The backend never publishes an unchecked message.
 
 POST `/api/matches/demo/chat` with a bearer token and `{"text":"Great catch!"}`. The response and WebSocket event have the same match-local id, type chat, matchId, user_id, name, text and timestamp_ms. Render fields as plain text. Keep the chat id separate from the ball seq. Connect first, buffer chat events during GET `/api/matches/demo/chat?since=42&limit=100`, then merge by id and deduplicate. Without since, GET returns the latest 50 by default. Continue paging until caught up.
 
@@ -117,7 +119,9 @@ The checks use a disposable server, test-only accounts, controlled deliveries an
 
 ## Free deployment and verification
 
-Use render.yaml in the repository root for a single Free Singapore web service. Check the account's remaining free hours and bandwidth first. Use a fresh dedicated Supabase Free project in Singapore. Supply its session pooler PostgreSQL URI on port 5432 as DATABASE_URL with the password URL-encoded. Production requires TLS. Tables are created at startup with RLS. Never reuse a database with unrelated public tables. The backend maintains up to six connections. Supply GROQ_API_KEY, ADMIN_EMAIL and a unique ADMIN_PASSWORD of at least 12 characters via Render's secret fields. JWT_SECRET is generated automatically. Never commit environment files or expose server credentials in client-side variables.
+The repository Blueprint targets the existing Singapore Free service and its dedicated private Render PostgreSQL 17 database. The database expires on 23 Jan 2027. Export before expiry if records must be kept. A separate install must adjust the database name and owner and set GROQ_API_KEY in the service environment. Render generates JWT_SECRET and ADMIN_PASSWORD. Keep both private. For deployment use one worker, as live subscribers and request limits are process-local.
+
+Production limits provider calls across chat and insights to 9 per rolling minute and 95 per rolling day per process. Restarts clear these counters. Provider quotas can still apply. The app uses factual ball data when AI is unavailable and refuses unchecked chat. The model chooses among computed answers, never calculates scores. Templates are validated before use. AI labels identify the source.
 
 Verify health, real provider outputs and persistence after redeploy. In backend run `python -m tests.public_probe https://YOUR-KRIKBUZZ-SERVICE.onrender.com` against your own krikbuzz-live service. The probe requests 64 sockets twice, measures delivery time using the server clock, checks ordered replay and asks a single score question. It reads source markers for commentary and Q&A. Use the separate live moderation and insights checks for model quality. CI runs the probe on an isolated fixture without external inference.
 
