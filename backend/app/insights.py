@@ -198,7 +198,8 @@ Example: "{result}! {batter} faces {bowler}." """
         result = fallback(event)
         key = outcome(event)
         if key not in self.cache and time.monotonic() >= self.next_template.get(key, 0):
-            self.next_template[key] = time.monotonic() + 21600
+            # Permit one immediate recovery after a timeout, then back off per outcome.
+            self.next_template[key] = time.monotonic() + (21600 if key in self.next_template else 0)
             lines = await self.write_lines(key)
             if lines:
                 self.cache[key] = lines
