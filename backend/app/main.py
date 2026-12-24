@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections import deque
 import time
 import httpx
@@ -57,6 +58,26 @@ class ProviderBudget:
         self.calls.append(now)
 
 
+async def release_check(db, settings, client):
+    """Optional private smoke check. No chat messages are persisted or broadcast."""
+    try:
+        account = await asyncio.to_thread(login, db, settings.admin_email, settings.admin_password)
+        matches = await asyncio.to_thread(get_matches, db)
+        seq = next(m["seq"] for m in matches if m["id"] == "demo")
+        logger.warning("Release check postgres=%s admin=%s previous_seq=%d",
+                       bool(db.pool), account["role"] == "admin", seq)
+        for text, expected in (("Brilliant death bowling, what a yorker!", 200),
+                               ("I will hurt you and your family after the game.", 422)):
+            try:
+                await chat.moderate(client, settings, text)
+                actual = 200
+            except HTTPException as error:
+                actual = error.status_code
+            logger.warning("Release check moderation expected=%d actual=%d", expected, actual)
+    except Exception as error:
+        logger.warning("Release check failed: %s", type(error).__name__)
+
+
 def create_app(settings=None, *, moderation_transport=None):
     settings = settings or Settings.from_env()
     db = Database(settings)
@@ -78,6 +99,10 @@ def create_app(settings=None, *, moderation_transport=None):
         app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False,
             event_hooks={"request":[ProviderBudget().reserve]} if settings.production else None)
         app.state.editor = insights.Insights(db, settings, app.state.ai, hub.publish)
+        # A short operator-specified expiry prevents repeated checks on later cold starts.
+        until = os.getenv("RELEASE_CHECK_UNTIL", "")
+        if settings.production and until.isascii() and until.isdigit() and len(until) <= 11 and 0 < int(until) - time.time() <= 900:
+            await release_check(db, settings, app.state.ai)
         hub.enrich = app.state.editor.enqueue
         worker = asyncio.create_task(app.state.editor.run())
         task = asyncio.create_task(run_simulator()) if settings.simulator_enabled else None
