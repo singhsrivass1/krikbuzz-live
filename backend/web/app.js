@@ -257,7 +257,7 @@ $('question').onsubmit=async e=>{
  button.disabled=true;$('answer').textContent='Checking match data…'
  try{
   const data=await api(path+'/ask',{question:input.value})
-  $('answer').textContent=data.answer+(data.source==='refusal'?'':' · Ball #'+data.seq)
+  $('answer').textContent=data.answer+(data.source==='refusal'?'':' · Ball #'+data.seq+(data.source==='groq'?' · AI selection':' · Ball data'))
  }catch(err){$('answer').textContent=err.message}
  finally{button.disabled=false}
 }

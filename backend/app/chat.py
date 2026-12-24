@@ -1,6 +1,7 @@
 """Reserve quota before moderation. Only approved messages enter the public log."""
 import asyncio
 import json
+import logging
 import math
 import re
 import time
@@ -43,9 +44,13 @@ async def moderate(client, settings, text):
             response = await client.post("https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization": "Bearer " + settings.groq_key},
                 json={"model": settings.moderation_model, "temperature": 0,
+                      **({"reasoning_effort":"low","include_reasoning":False} if settings.moderation_model.startswith("openai/gpt-oss-") else {}),
+                      "max_completion_tokens":512,
                       "response_format": {"type": "json_object"},
                       "messages": [{"role": "system", "content": PROMPT},
                                    {"role": "user", "content": json.dumps({"text": text})}]})
+            if response.is_error:
+                logging.warning("Groq moderation HTTP %s", response.status_code)
             response.raise_for_status()
             choice = response.json()["choices"][0]
             if choice["finish_reason"] != "stop":

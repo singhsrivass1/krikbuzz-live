@@ -117,6 +117,8 @@ class Insights:
         self.db, self.settings, self.client, self.publish = db, settings, client, publish
         self.queue = asyncio.Queue(32)
         self.cache = {}
+        self.next_template = {}
+        self.next_summary = 0
         self.retry_after = 0
         self.slots = asyncio.Semaphore(4)
 
@@ -127,9 +129,13 @@ class Insights:
             async with self.slots, asyncio.timeout(3):
                 r = await self.client.post("https://api.groq.com/openai/v1/chat/completions",
                     headers={"Authorization":"Bearer "+self.settings.groq_key},
-                    json={"model":self.settings.insight_model, "response_format":{"type":"json_object"},
+                    json={"model":self.settings.insight_model,
+                          **({"reasoning_effort":"low","include_reasoning":False} if self.settings.insight_model.startswith("openai/gpt-oss-") else {}),
+                          "max_completion_tokens":768, "response_format":{"type":"json_object"},
                           "messages":[{"role":"system","content":"Act as a cricket editor. " + instruction},
                                       {"role":"user","content":json.dumps(facts)}]})
+                if r.is_error:
+                    logging.warning("Groq insights HTTP %s", r.status_code)
                 if r.status_code == 429:
                     self.retry_after = time.monotonic()+60
                 r.raise_for_status()
@@ -191,7 +197,8 @@ Example: "{result}! {batter} faces {bowler}." """
     async def enrich(self, event):
         result = fallback(event)
         key = outcome(event)
-        if key not in self.cache:
+        if key not in self.cache and time.monotonic() >= self.next_template.get(key, 0):
+            self.next_template[key] = time.monotonic() + 21600
             lines = await self.write_lines(key)
             if lines:
                 self.cache[key] = lines
@@ -200,7 +207,9 @@ Example: "{result}! {batter} faces {bowler}." """
             result.update(commentary=template.format(result=key.capitalize() if template.startswith("{result}") else key,
                                                      bowler=event["bowler"], batter=event["batter"]),
                           commentary_source="groq_template")
-        if event["scoreboard"]["complete"]:
+        if event["scoreboard"]["complete"] and time.monotonic() >= self.next_summary:
+            if self.settings.production:
+                self.next_summary = time.monotonic() + 3600
             choices = highlights(event["scoreboard"])
             picks = await self.choose("Choose three innings highlights including the final score at index zero",
                                       {"choices":choices},3)

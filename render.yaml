@@ -17,10 +17,20 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: DATABASE_URL
-        sync: false
-      - key: GROQ_API_KEY
-        sync: false
+        fromDatabase:
+          name: krikbuzz-live-db
+          property: connectionString
+      # Preserve GROQ_API_KEY already set on the adopted web service.
       - key: ADMIN_EMAIL
-        sync: false
+        value: admin@krikbuzz.example
       - key: ADMIN_PASSWORD
-        sync: false
+        generateValue: true
+
+databases:
+  - name: krikbuzz-live-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "17"
+    databaseName: krikbuzz_live_db_x7vp
+    user: krikbuzz_live_db_x7vp_user
+    ipAllowList: []

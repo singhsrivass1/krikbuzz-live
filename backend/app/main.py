@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 import time
 import httpx
 from . import chat, insights
@@ -42,6 +43,20 @@ class SignupBody(LoginBody):
             raise ValueError("Name is required")
         return value.strip()
 
+class ProviderBudget:
+    """Shared rolling limits for the single production worker."""
+    def __init__(self):
+        self.calls = deque()
+
+    async def reserve(self, request):
+        now = time.monotonic()
+        while self.calls and self.calls[0] <= now - 86400:
+            self.calls.popleft()
+        if len(self.calls) >= 95 or sum(t > now - 60 for t in self.calls) >= 9:
+            raise httpx.RequestError("Local model request budget exhausted", request=request)
+        self.calls.append(now)
+
+
 def create_app(settings=None, *, moderation_transport=None):
     settings = settings or Settings.from_env()
     db = Database(settings)
@@ -60,7 +75,8 @@ def create_app(settings=None, *, moderation_transport=None):
         await asyncio.to_thread(db.initialize)
         await asyncio.to_thread(seed_demo, db)
         await asyncio.to_thread(seed_admin, db, settings.admin_email, settings.admin_password)
-        app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False)
+        app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False,
+            event_hooks={"request":[ProviderBudget().reserve]} if settings.production else None)
         app.state.editor = insights.Insights(db, settings, app.state.ai, hub.publish)
         hub.enrich = app.state.editor.enqueue
         worker = asyncio.create_task(app.state.editor.run())
