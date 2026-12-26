@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import questions
-from .ai import SMALL
+from .ai import SMALL, WRITER
 from .stats import summary_of
 
 REFUSAL = "I can't answer that from the stored match data."
@@ -71,7 +71,7 @@ class Insights:
 
     async def sum_up(self, facts):
         """The three facts that the AI picks, or None to keep the standard ones."""
-        reply = await self.ai.ask(HIGHLIGHTS, {"sentences": dict(enumerate(facts))}, models=(SMALL,), seconds=10)
+        reply = await self.ai.ask(HIGHLIGHTS, {"sentences": dict(enumerate(facts))}, models=(SMALL, WRITER), seconds=10)
         picks = reply and reply.get("picks")
         if (isinstance(picks, list) and len(picks) == 3 and all(type(n) is int and 0 <= n < len(facts) for n in picks)
                 and len(set(picks)) == 3 and 0 in picks):

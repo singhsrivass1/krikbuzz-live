@@ -76,18 +76,12 @@ async def run(folder):
             assert max(slowest, later) < 1 and len(calls) == 2
             print(f"ok  {15 * FANS} balls received while two AI calls were hanging, slowest round trip {1000 * max(slowest, later):.0f} ms")
 
-            await app.state.editor.innings.join()  # it gives up after 10 seconds
-            app.state.ai.resting.clear()  # as if a minute had passed
-            stored = (await api.get(f"/api/matches/{match}/summaries")).json()["summaries"]
-            assert [item["summary_source"] for item in stored] == ["fallback"] and stored[0]["summary"] == first["summary"]
-            print("ok  the first innings keeps its standard highlights:", stored[0]["summary"])
-
-            last, _ = await bowl(5)
+            await app.state.editor.innings.join()  # after 10 seconds the next model is asked
             messages = [json.loads(text) for text in await asyncio.gather(*(fan.recv() for fan in fans))]
             assert all(message == messages[0] for message in messages) and messages[0]["type"] == "summary"
-            assert messages[0]["summary"] == [last["highlights"][n] for n in (0, 2, 1)]
+            assert messages[0]["summary"] == [first["highlights"][n] for n in (0, 2, 1)]
             assert (await api.get(f"/api/matches/{match}/summaries")).json()["summaries"][0] == messages[0]
-            print(f"ok  when the AI is back, all {FANS} fans get its highlights:", messages[0]["summary"])
+            print(f"ok  another model steps in, and all {FANS} fans get its highlights:", messages[0]["summary"])
             writing.cancel()
     finally:
         server.should_exit = True

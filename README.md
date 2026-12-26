@@ -29,7 +29,7 @@ These two are public on purpose. The only thing an admin can do is bowl an extra
 | M4 | Predict the next over: locked at its first ball, one per fan, 10 or 3 points, live leaderboard | Done | [predictions.py](backend/app/predictions.py) |
 | M5 | Live chat, 5 messages per 10 seconds, AI moderation with HTTP 422 | Done | [chat.py](backend/app/chat.py) |
 | M6a | One AI commentary line per ball, from the ball data, never blocking the feed | Done | [commentary.py](backend/app/commentary.py) |
-| M6b | "Ask the match": 27 kinds of questions answered from stored balls, the rest refused | Done | [questions.py](backend/app/questions.py), [stats.py](backend/app/stats.py) |
+| M6b | "Ask the match": 41 statistics worked out from stored balls, the rest refused | Done | [questions.py](backend/app/questions.py), [stats.py](backend/app/stats.py) |
 | M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done. Lighthouse on a simulated phone: performance 96, accessibility 100 | [web/](backend/web) |
 | G1 | WebSocket hub across servers with Redis | Done, two servers tested in CI. The live site runs one server | [relay.py](backend/app/relay.py) |
 | G2 | AI innings summary with 3 highlights | Done | [insights.py](backend/app/insights.py), [stats.py](backend/app/stats.py) |
@@ -67,7 +67,7 @@ From the `backend` folder:
 | `python -m tests.bonus` | Two servers with Postgres and Redis, and signed push messages. Needs `TEST_POSTGRES_URL` and `REDIS_URL` |
 | `python -m tests.browser_ui chromium` | A fan's whole visit in a real browser at eleven screen sizes, with a lost connection, offline mode and voice. Needs `pip install playwright` |
 | `python -m tests.public_probe https://...` | The live site: 64 fans, reconnects, the full history, real AI commentary and answers |
-| `python -m tests.try_ai` | What the real AI writes and which lines pass the check. Needs your own `GROQ_API_KEY` |
+| `python -m tests.try_ai` | The real AI: which of its lines pass the check, which statistics it picks, what it blocks. Needs your own `GROQ_API_KEY` |
 
 GitHub Actions runs all of them on every push: on Linux with Postgres and Redis, on Windows, and in the engines of Chrome and Safari. The live site is checked when a commit message contains `[public-check]`. The load tests write test data, so never point `TEST_POSTGRES_URL` at a real database.
 
@@ -98,16 +98,16 @@ GitHub Actions runs all of them on every push: on Linux with Postgres and Redis,
 
 ## AI inside the product
 
-All AI calls go to Groq (`gpt-oss-20b`, free plan). The rule everywhere: the AI chooses words or picks an option, and code supplies every name and number.
+All AI calls go to Groq's free plan ([ai.py](backend/app/ai.py)). The rule everywhere: the AI chooses words or picks an option, and code supplies every name and number.
 
-| Job | What the AI does | When no AI answers |
-|---|---|---|
-| Commentary | Writes sentence patterns with blanks, ahead of time. Code checks every word and fills in the ball | A simpler pattern from the code |
-| Ask the match | Picks which statistics answer the question. Code works them out from stored balls | Common questions still work, by rules |
-| Chat moderation | Answers block or allow, in any language | A word filter decides, so chat stays open |
-| Innings summary | Picks the three facts that matter most, out of up to eight that code has worked out | The score, the result and the top scorer |
+| Job | What the AI does | First model | When no AI answers |
+|---|---|---|---|
+| Commentary | Comments on example balls, ahead of time. Code turns the names into blanks, checks every word, and fills in the real ball | `qwen3.8-27b` | The best lines the AI wrote while the app was built ([lines.json](backend/app/lines.json)) |
+| Ask the match | Picks which of 41 statistics answer the question. Code works them out from stored balls | `gpt-oss-120b` | Common questions still work, by rules |
+| Chat moderation | Answers block or allow, in any language | `gpt-oss-120b` | A word filter decides, so chat stays open |
+| Innings summary | Picks the three facts that matter most, out of up to eight that code has worked out | `gpt-oss-20b` | The score, the result and the top scorer |
 
-The free plan is small, so the server makes at most 9 calls a minute and 95 a day. Easy questions, repeated questions and the commentary of a ball need no call at all.
+The free plan gives every model 10 calls a minute and 100 a day. When a model has none left, or is slow, a fan's question or message goes to the next one. Easy questions, repeated questions and the commentary of a ball need no call at all.
 
 ## AI usage log
 
@@ -121,6 +121,7 @@ AI tools wrote most of this code. The rules allow any AI tool, so here is what w
 | 26 Dec | ChatGPT | Wicket alerts, offline scorecard, voice, saved summaries, Redis, move to Neon | Two servers in CI, live checks in a mobile browser |
 | 26 Dec | Claude | Load tests at a tenth of a CPU core, which is what the free server has. Faster sign-ups, full history from memory, 27 kinds of questions, chat that stays open without AI, a server that stays awake, test logins, these documents | The same load tests before and after ([results](ARCHITECTURE.md#what-broke-and-what-changed)), new unit tests, all CI checks |
 | 26 Dec | Claude | The new design. Livelier commentary that is part of every ball, better innings highlights, fewer AI calls, page files from memory | A full visit in the engines of Chrome and Safari, automatic accessibility checks in 24 combinations of screen, theme and section, Lighthouse, 25 kinds of wrong AI lines as unit tests |
+| 26 Dec | Claude | A second round on the AI: commentary that sounds natural, milestones, 41 statistics instead of 27, three models that stand in for each other | Tests with the real models ([results](PROGRESS.md#26-dec-2026--the-ai-second-round)), more than 350 typical questions and 27 kinds of wrong or clumsy lines as unit tests |
 
 Where AI output was rejected or replaced:
 
@@ -128,7 +129,8 @@ Where AI output was rejected or replaced:
 - PBKDF2 with 600,000 rounds was the textbook choice for passwords, but ten sign-ups at once made live balls 2 seconds late. Argon2id replaced it.
 - One suggestion was to keep only the last 1,000 balls. The brief asks for every ball after `seq`, so the full history stayed.
 - Chat used to close with an error when the free AI quota ran out. Now a word filter takes over.
-- The first commentary was safe but dull ("Two runs! Kabir Mehta faces Om Saxena."), because the AI could only fill in a tiny grammar. Now it writes freely with a list of harmless words, and a line with any other word is thrown away.
+- The first commentary was safe but dull ("Two runs! Kabir Mehta faces Om Saxena."), because the AI could only fill in a tiny grammar. The second was free but clumsy ("couple runs reach"), because the AI had to build sentences from a list of allowed words. Asking for lines about real-looking example balls worked best, and only with one of the three models. The clumsy ones among about 300 lines were sorted out, and the others now decide which words a new line may use.
+- The rule for "bowler" once answered "Which bowler has been the most expensive?" with the bowler of the moment. Now a list of more than 350 typical questions says which statistic must answer each of them, and tricky ones are left to the AI.
 - The new design first made 30 people who open the page together slow down the live feed by 1.4 seconds, because it has more files. They come from memory now.
 - Easy questions used to spend an AI call on choosing between two wordings of the same answer. That used up the free calls that hard questions needed.
 
