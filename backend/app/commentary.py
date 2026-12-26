@@ -71,7 +71,7 @@ STANDARD = {
              "Four! {batter} hits {bowler} hard and clean."],
     "six": ["{batter} launches {bowler} over {zone} for six!", "Six! {batter} sends {bowler} high over {zone}.",
             "{batter} clears the rope off {bowler}, a huge six!"],
-    "caught": ["{batter} lifts {bowler} to {zone} and is caught.", "Out! {batter} is caught at {zone} off {bowler}.",
+    "caught": ["{batter} lifts {bowler} to {zone} and is caught.", "Out! {batter} is caught at {zone}, a big wicket by {bowler}.",
                "{bowler} gets the wicket, {batter} is caught at {zone}."],
     "bowled": ["Bowled! {bowler} gets {batter}.", "{bowler} hits the stumps and {batter} is gone!", "{batter} is bowled by {bowler}."],
     "wide": ["Wide by {bowler}, and {batter} gets an extra run.", "{bowler} bowls it wide and {batter} watches it go."],
@@ -82,6 +82,7 @@ INSTRUCTIONS = """Write lively live commentary for cricket fans in India.
 You get one kind of ball as JSON. Write 12 different lines for it, 6 to 16 words each. Rules:
 - Every line has the blanks {batter} and {bowler}, each exactly once. {bowler} bowls and {batter} bats. Never write a name.
 - If "zone" is true, most lines also use the blank {zone}, a place on the field, right after to, towards, through, past, over, at or near.
+  Never write "{zone} off".
 - Every line says the result with one of the words in "say".
 - Every other word comes from "words". Endings such as -s, -ed and -ing are fine. No digits.
 - You know nothing else about the ball: not the kind of shot or delivery, the score, the over or the crowd.
@@ -102,8 +103,8 @@ def fits(line, kind):
     blanks = re.findall(r"\{(\w+)\}", text)
     if sorted(blanks) not in (["batter", "bowler"], ["batter", "bowler", "zone"]) or text.count("{") + text.count("}") != 2 * len(blanks):
         return False
-    if "zone" in blanks and (kind in NO_ZONE or not re.search(r"\b(?:to|towards|through|past|over|at|near) \{zone\}", text)):
-        return False
+    if "zone" in blanks and (kind in NO_ZONE or not re.search(r"\b(?:to|towards|through|past|over|at|near) \{zone\}(?! off)", text)):
+        return False  # "{zone} off" would read "at long-off off Jay Bose"
     words = set(re.findall(r"[a-z]+(?:[-'][a-z]+)*", re.sub(r"\{\w+\}", " ", text)))
     if not words & set(say.split()) or not words <= WORDS | set(say.split()) | set(also.split()):
         return False

@@ -18,7 +18,7 @@ ZONES = {
     4: ["extra cover", "mid-wicket", "point", "fine leg", "long-off", "square leg"],
     6: ["long-on", "deep mid-wicket", "fine leg", "third man", "extra cover"],
 }
-CATCHES = ["long-on", "long-off", "deep mid-wicket", "point", "cover", "third man", None, None, None]  # None: bowled
+CATCHES = ["long-on", "deep cover", "deep mid-wicket", "point", "cover", "third man", None, None, None]  # None: bowled
 
 def initial_state(cycle=1, innings=1, first_innings=None):
     batting = TEAM_NAMES[innings - 1]

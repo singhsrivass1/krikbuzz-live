@@ -83,7 +83,7 @@ button:disabled { cursor: default; opacity: .55; }
 .hero h1, .score strong, .score span, .status, .situation { -webkit-text-stroke: 7px var(--team); paint-order: stroke fill; }
 .score { line-height: 1; }
 .score strong { display: block; margin-top: 8px; font-size: clamp(92px, 27vw, 118px); line-height: .8; font-weight: 800; font-stretch: var(--narrow); letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
-.score span { display: block; margin-top: 10px; font-size: 20px; font-weight: 600; }
+.score span { display: block; margin-top: 10px; min-height: 1em; font-size: 20px; font-weight: 600; }
 .situation { margin-top: 4px; font-size: 18px; font-weight: 600; min-height: 26px; }
 .crease { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 18px; margin-top: 10px; padding-top: 10px; border-top: 1.5px solid rgb(255 255 255 / .38); font-size: 15px; line-height: 1.35; min-height: 52px; }
 .crease li { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -179,6 +179,7 @@ td b { font-weight: 650; }
 
 /* ---- predictions ---- */
 
+#predict-text { min-height: 2.9em; }
 .buckets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 10px; }
 .buckets button { display: grid; align-content: center; min-height: 84px; padding: 6px 4px 0; border: 2px solid var(--ink); border-radius: 6px; font-size: 16px; font-weight: 550; line-height: 1.1; }
 .buckets b { font-size: 34px; line-height: 1; font-weight: 800; font-stretch: var(--narrow); }
@@ -272,9 +273,9 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
   .ground { inset: 74px auto auto 50%; translate: -50%; width: max(270px, min(100%, calc(100vh - 470px))); height: auto; aspect-ratio: 1; }
   .shout { inset: calc((100vh - 470px) / 2 + 10px) auto auto 50%; translate: -50%; font-size: 150px; white-space: nowrap; }
   .hero h1 { font-size: 40px; }
-  .score strong { font-size: clamp(118px, 11.5vw, 176px); }
+  .score strong { font-size: clamp(94px, 9.8vw, 176px); }
   .score { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-  .score span { margin: 0; font-size: 24px; }
+  .score span { margin: 0; font-size: clamp(19px, 1.7vw, 24px); }
   .situation { margin-top: 14px; font-size: 21px; }
   .crease { grid-template-columns: 1fr 1fr; gap: 2px 22px; font-size: 16px; }
   .crease li { justify-content: space-between; }

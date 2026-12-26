@@ -10,10 +10,7 @@ const isKey = (ball) => ball.wicket || ball.bat_runs >= 4;
 
 export function startFeed() {
   on("reset", () => $("feed").replaceChildren());
-  on("ball", ({ ball }) => {
-    add(ball);
-    if (ball.summary) drawSummary({ ...ball, ball_seq: ball.seq });
-  });
+  on("ball", ({ ball }) => add(ball));
   on("summary", drawSummary);
   $("key-only").addEventListener("change", () => {
     $("feed").replaceChildren();
@@ -47,16 +44,12 @@ function endOfOver(ball) {
     el("span", {}, plural(ball.over_runs, "run")), el("span", {}, `${short} ${runs}/${wickets}`));
 }
 
-let shown = 0;
 const SOURCES = { groq_selection: "Highlights picked by AI. Every number comes from the ball data.",
                   cached_order: "Highlights in an order picked by AI. Every number comes from the ball data." };
 
-function drawSummary({ ball_seq: seq, innings, summary, summary_source: source }) {
-  if (seq < shown) return;
-  shown = seq;
-  const team = match.info.teams[innings - 1]?.name; // the first team in the list always bats first
-  $("summary").replaceChildren(el("article", { class: "summary" },
-    el("h3", {}, team ? `Last innings: ${team}` : "The last innings"),
-    el("ul", {}, ...summary.map((text) => el("li", {}, text))),
-    el("small", {}, SOURCES[source] ?? "From the ball data.")));
+function drawSummary(last) {
+  $("summary").replaceChildren(...(last ? [el("article", { class: "summary" },
+    el("h3", {}, `Last innings: ${match.info.teams[last.innings - 1].name}`), // the first team in the list always bats first
+    el("ul", {}, ...last.summary.map((text) => el("li", {}, text))),
+    el("small", {}, SOURCES[last.summary_source] ?? "From the ball data."))] : []));
 }

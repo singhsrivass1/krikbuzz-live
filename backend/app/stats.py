@@ -13,6 +13,7 @@ from .cricket import LOOKS, OVERS, TEAMS, TEAM_NAMES, result_text, scoreboard
 from .predictions import window
 
 LOOKUPS = {}
+RECENT = 40  # balls that come with the scorecard, so that the page can show commentary at once
 
 
 def lookup(about, needs=None):
@@ -52,13 +53,16 @@ class Stories:
 
     async def get(self, match):
         try:
-            _, seq = await self.hub.history(match)
+            history, seq = await self.hub.history(match)
         except KeyError:
             raise HTTPException(404, "Match not found")
         if match not in self.newest or self.newest[match].seq < seq:
             async with self.loading:
                 if match not in self.newest or self.newest[match].seq < seq:  # not loaded while we waited
-                    self.newest[match] = await asyncio.to_thread(read_story, self.db, match)
+                    story = await asyncio.to_thread(read_story, self.db, match)
+                    await history.catch_up()
+                    story.recent = [text async for page in history.pages(max(0, story.seq - RECENT), story.seq) for text in page]
+                    self.newest[match] = story
         return self.newest[match]
 
 
@@ -92,6 +96,7 @@ class Story:
         self.card = self.cards[-1]  # the innings being played
         self.innings_end = next((ball for ball in [*reversed(balls), before] if ball and "summary" in ball), None)
         self.summary = None
+        self.recent = []  # the newest balls as JSON text, also those of the match before
 
     def players(self):
         return [name for team in TEAMS.values() for name in team]
@@ -114,8 +119,8 @@ class Story:
 
     @cached_property
     def scorecard(self):
-        """The full scorecard as JSON text, worked out once for everyone who opens the page at this ball."""
-        return json.dumps(overview(self))
+        """Everything the page needs to start, as JSON text. Worked out once for all who open it at this ball."""
+        return json.dumps(overview(self))[:-1] + ', "balls": [' + ",".join(self.recent) + "]}"
 
 
 def many(count, word):
@@ -398,7 +403,8 @@ def one_over(s, over):
 
 def over_line(s, number):
     over = s.card.overs[number]
-    return f"Over {number + 1}, bowled by {over['bowler']}: {many(over['runs'], 'run')} and {many(over['wickets'], 'wicket')}."
+    wickets = f" and {many(over['wickets'], 'wicket')}" if over["wickets"] else ", no wicket"
+    return f"Over {number + 1}, bowled by {over['bowler']}: {many(over['runs'], 'run')}{wickets}."
 
 
 @lookup("the most expensive over, highest scoring over")

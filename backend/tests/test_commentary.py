@@ -35,8 +35,8 @@ class CheckTests(unittest.TestCase):
     def test_lively_lines_are_accepted(self):
         for kind, line in (
             ("dot", "{bowler} keeps it tight, and {batter} plays it back to {zone} for no run."),
-            ("one", "Soft hands from {batter}, eased past {zone} off {bowler} for a single."),
-            ("two", "{batter} places it past {zone} off {bowler} and they hustle back for two."),
+            ("one", "Soft hands from {batter}, a quick single off {bowler} to {zone}."),
+            ("two", "{batter} places {bowler} past {zone} and they hustle back for two."),
             ("three", "{batter} steers {bowler} past {zone} and they run hard for three."),
             ("four", "What a shot! {batter} cracks {bowler} through {zone}, four all the way."),
             ("six", "{batter} blasts {bowler} over {zone}, and it sails away for six!"),
@@ -66,6 +66,7 @@ class CheckTests(unittest.TestCase):
             ("the bowler is out", "bowled", "Bowled! {bowler} is gone, great work by {batter}."),
             ("a place for a wide", "wide", "{bowler} sends it wide of {batter} to {zone}."),
             ("a place without a direction", "four", "{batter} hits {bowler} for four, {zone}!"),
+            ("clumsy with long-off", "four", "{batter} hits it to {zone} off {bowler} for four."),
             ("a missing name", "four", "{batter} finds the boundary with a lovely shot."),
             ("a name twice", "four", "{batter} hits {bowler} for four, great shot by {batter}."),
             ("an unknown blank", "four", "{batter} hits {bowler} for four past {umpire}."),

@@ -6,8 +6,8 @@
 import { api, read, save } from "./api.js";
 
 const SAVED = "krikbuzz-last-match";
-const KEEP = 150;                  // balls kept for the commentary
-const TOO_LONG_AWAY = 60 * 60_000; // after an hour, start from the current score instead of replaying it all
+const KEEP = 150; // balls kept for the commentary
+const TOO_LONG_AWAY = 60 * 60_000; // after an hour, start again from the current score instead of replaying it all
 
 export const match = { seq: 0, info: null, balls: [], state: "loading", savedAt: null };
 
@@ -20,11 +20,8 @@ let socket, retryTimer, retries = 0, saveTimer, drawTimer, lastBallAt = 0;
 export function start() {
   const saved = read(SAVED); // shows a scorecard at once, also with no network
   if (saved) {
-    match.info = saved.info;
-    match.balls = saved.balls;
     match.savedAt = saved.at;
-    emit("info");
-    saved.balls.forEach((ball) => emit("ball", { ball, old: true, quiet: true }));
+    show(saved.info, saved.balls);
   }
   addEventListener("online", reconnectNow);
   addEventListener("offline", () => { setState("offline"); socket?.close(); });
@@ -40,17 +37,24 @@ function setState(state) {
   emit("state", state);
 }
 
-// Step 1: the full scorecard as it stands now.
+// Draw the match as it stood at one moment. Later balls are added to this by addBall().
+function show(info, balls) {
+  match.info = info;
+  match.balls = balls;
+  emit("reset");
+  emit("info");
+  emit("summary", info.summary);
+  balls.forEach((ball) => emit("ball", { ball, old: true, quiet: true }));
+}
+
+// Step 1: the full scorecard as it stands now, with the last 40 balls.
 async function load() {
   clearTimeout(retryTimer);
   const slow = setTimeout(() => match.state !== "offline" && setState("waking"), 4000);
   try {
-    match.info = await api("/api/matches/demo/scorecard", null, 75); // a server that was asleep needs up to a minute
-    match.seq = Math.max(0, match.info.seq - 40); // replay the last 40 balls to fill the commentary
-    match.balls = [];
-    emit("reset");
-    emit("info");
-    if (match.info.summary) emit("summary", match.info.summary);
+    const { balls, ...info } = await api("/api/matches/demo/scorecard", null, 75); // a server that was asleep needs up to a minute
+    match.seq = info.seq;
+    show(info, balls);
     connect();
   } catch {
     setState(navigator.onLine ? "waking" : "offline");
@@ -97,7 +101,14 @@ function reconnectNow() {
 
 function receive(message) {
   if (message.type === "ball") addBall(message);
-  else emit(message.type, message); // "chat", or "summary" when the AI has picked the highlights of an innings
+  else if (message.type === "summary") setSummary(message); // the AI has picked the highlights of an innings
+  else emit(message.type, message); // chat
+}
+
+function setSummary(summary) {
+  if (summary.ball_seq < (match.info.summary?.ball_seq ?? 0)) return; // a newer innings has ended since
+  match.info.summary = summary;
+  emit("summary", summary);
 }
 
 function addBall(ball) {
@@ -108,10 +119,10 @@ function addBall(ball) {
   match.seq = ball.seq;
   match.balls.push(ball);
   if (match.balls.length > KEEP) match.balls.shift();
-  const old = ball.seq <= match.info.seq; // already in the scorecard, only here to fill the commentary
-  if (!old) applyToCard(ball);
-  emit("ball", { ball, old, quiet: old || burst }); // quiet: no animation and no voice for this one
-  if (!old) drawSoon();
+  applyToCard(ball);
+  emit("ball", { ball, old: false, quiet: burst }); // quiet: no animation and no voice for this one
+  if (ball.summary) setSummary({ ball_seq: ball.seq, innings: ball.innings, summary: ball.summary, summary_source: ball.summary_source });
+  drawSoon();
   saveSoon();
 }
 
