@@ -301,6 +301,14 @@ def in_the_other_innings(s, best_of, best):
     return "".join(f" In the {innings}: {here}." for innings, here in others if here and here not in best)
 
 
+@lookup("best batter and best bowler of one of the two teams", needs="team")
+def team_best(s, team):
+    batter = best_batters([card for card in s.cards if card.team == team])
+    bowler = best_figures([card for card in s.cards if card.bowling_team == team])
+    return (f"Best batter: {batter}. " if batter else f"{team} have not scored yet. ") + (
+        f"Best bowler: {bowler}." if bowler else f"{team} have not taken a wicket yet.")
+
+
 @lookup("batter with the highest strike rate, who scores fastest")
 def best_strike_rate(s):
     found = [(100 * bat["runs"] / bat["balls"], name, bat) for card in s.cards for name, bat in card.batters.items() if bat["balls"] >= 10]
@@ -407,8 +415,8 @@ def wickets(s):
 
 @lookup("all batters who are out in this innings, and the score when they fell")
 def fall_of_wickets(s):
-    found = [f"{name} for {bat['runs']} ({bat['out']['scoreboard']['runs']}/{bat['out']['scoreboard']['wickets']})"
-             for name, bat in s.card.batters.items() if bat["out"]]
+    wickets = [(ball["scoreboard"], ball["batter"]) for ball in s.card.balls if ball["wicket"]]
+    found = [f"{name} for {board['batters'][name]['runs']} ({board['runs']}/{board['wickets']})" for board, name in wickets]
     return f"Out in this innings: {', '.join(found)}." if found else "Nobody is out in this innings yet."
 
 

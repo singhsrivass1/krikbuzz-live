@@ -71,6 +71,9 @@ class StatisticsTests(unittest.TestCase):
             "Who hit the most sixes?": "Most sixes: Arjun Rao, with 1.",
             "Who hit the last six?": "The last four was by Arjun Rao off Om Saxena, in over 1. The last six was by Arjun Rao off Om Saxena, in over 1.",
             "Who is out?": "Out in this innings: Arjun Rao for 10 (11/1).",
+            "Who is Mumbai's top scorer?":
+                "Best batter: Arjun Rao (Mumbai Meteors) with 10 off 3 balls (1 four, 1 six). Mumbai Meteors have not taken a wicket yet.",
+            "Best bowler for Delhi?": "Delhi Falcons have not scored yet. Best bowler: Om Saxena (Delhi Falcons) with 1/17 in 1.0 overs.",
             "What is the highest partnership?": "The biggest partnership of this match: Arjun Rao and Dev Shah (Mumbai Meteors), 11 runs off 3 balls.",
             "What is Mumbai's score?": "Mumbai Meteors are 18/1 after 1.1 overs, 15.43 an over, with 1 four and 1 six.",
             "How many wickets has Delhi taken?": "Delhi Falcons have not batted in this match yet.",
@@ -106,6 +109,14 @@ class StatisticsTests(unittest.TestCase):
 
     def test_every_statistic_has_a_typical_question(self):
         self.assertEqual({name.split()[0] for name in TYPICAL} - {"ai", "refuse"}, set(LOOKUPS))
+
+    def test_wickets_are_listed_in_the_order_they_fell(self):
+        state, balls = initial_state(), []
+        for delivery in ({"bat_runs": 1}, {"wicket": True}, {"bat_runs": 4}, {"wicket": True}, {"bat_runs": 1}, {"wicket": True}):
+            state, ball = transition(state, **delivery)
+            balls.append(ball)
+        self.assertEqual(LOOKUPS["fall_of_wickets"]["answer"](Story(6, state, balls)),
+                         "Out in this innings: Dev Shah for 0 (1/1), Kabir Mehta for 4 (5/2), Arjun Rao for 1 (6/3).")
 
     def test_only_familiar_questions_skip_the_ai(self):
         story = play(150, seed=3)
