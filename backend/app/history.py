@@ -8,9 +8,11 @@ The database stays the truth. A ball is stored there before it is added here, an
 restarts, or misses a message from another server, reads the missing balls back in order.
 """
 import asyncio
+import time
 
 KEEP = 20_000  # newest balls in memory: about 14 hours of play, 25 MB. Older ones stay in the database
 PAGE = 500
+FRESH_SECONDS = 3  # after a new ball, memory is surely complete until the next one is due
 
 
 def newest_seq(db, match):
@@ -32,6 +34,7 @@ class History:
     def __init__(self, db, match):
         self.db, self.match = db, match
         self.first, self.balls = 1, []
+        self.fresh_until = 0
         self.loading = asyncio.Lock()
 
     @property
@@ -39,16 +42,28 @@ class History:
         return self.first + len(self.balls) - 1
 
     def add(self, seq, text):
-        """Remember a new ball. Out of order means one was missed: catch_up() will read both."""
+        """A ball that was just bowled."""
+        if self.append(seq, text):
+            self.fresh_until = time.monotonic() + FRESH_SECONDS
+        elif seq > self.last:  # an earlier ball never arrived: catch_up() will read both
+            self.fresh_until = 0
+
+    def append(self, seq, text):
         if seq != self.last + 1:
-            return
+            return False
         self.balls.append(text)
         if len(self.balls) >= KEEP + PAGE:
             del self.balls[:PAGE]
             self.first += PAGE
+        return True
 
     async def catch_up(self):
-        """Load what this server has not seen. Returns the newest seq, or None for an unknown match."""
+        """Load what this server has not seen. Returns the newest seq, or None for an unknown match.
+
+        While balls keep arriving here in order, there is nothing to load, so a crowd of fans
+        who connect at the same moment causes no database work at all."""
+        if time.monotonic() < self.fresh_until:
+            return self.last
         newest = await asyncio.to_thread(newest_seq, self.db, self.match)
         if newest is None or newest <= self.last:
             return newest
@@ -58,7 +73,7 @@ class History:
             while self.last < newest:
                 rows = await asyncio.to_thread(stored_balls, self.db, self.match, self.last, PAGE)
                 for seq, text in rows:
-                    self.add(seq, text)
+                    self.append(seq, text)
                 if not rows:
                     break
         return newest

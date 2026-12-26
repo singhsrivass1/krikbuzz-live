@@ -60,6 +60,34 @@ class RestTests(unittest.TestCase):
 
 
 class HistoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_nobody_gets_a_half_loaded_history(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(history, "PAGE", 2):
+            db = Database(Settings(sqlite_path=folder + "/db"))
+            db.initialize()
+            seed_demo(db)
+            for _ in range(30):
+                append_ball(db)
+            kept = History(db, "demo")
+            first = asyncio.create_task(kept.catch_up())
+            while not kept.balls:
+                await asyncio.sleep(0)
+            self.assertLess(kept.last, 30)  # still loading when the others arrive
+            self.assertEqual(await asyncio.gather(*(kept.catch_up() for _ in range(5))), [30] * 5)
+            self.assertEqual(await first, 30)
+
+    async def test_no_database_work_while_balls_arrive_in_order(self):
+        with patch.object(history, "newest_seq", side_effect=[0, 9]) as asked, patch.object(history, "stored_balls") as read:
+            kept = History(None, "demo")
+            self.assertEqual(await kept.catch_up(), 0)
+            for seq in range(1, 6):
+                kept.add(seq, "{}")
+                self.assertEqual(await kept.catch_up(), seq)
+            self.assertEqual(asked.call_count, 1)
+            read.return_value = [(seq, "{}") for seq in range(6, 10)]
+            kept.add(8, "{}")  # 6 and 7 never arrived
+            self.assertEqual(await kept.catch_up(), 9)
+            self.assertEqual(kept.last, 9)
+
     async def test_a_missed_ball_is_filled_in_order(self):
         with tempfile.TemporaryDirectory() as folder:
             db = Database(Settings(sqlite_path=folder + "/db"))
