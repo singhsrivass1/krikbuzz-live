@@ -9,7 +9,9 @@ TEAMS = {
 TEAM_NAMES = list(TEAMS)
 LOOKS = {"Mumbai Meteors": {"short": "MUM", "colour": "#D2381C"}, "Delhi Falcons": {"short": "DEL", "colour": "#00747A"}}
 OVERS = 20
-# Where the simulator lets the ball go, by the runs it brings. The page draws it on the ground.
+# How often the simulator bowls what, in 100 balls.
+CHANCES = {"dot": 25, "one": 31, "two": 12, "three": 2, "four": 16, "six": 6, "wicket": 5, "wide": 2, "no_ball": 1}
+# Where it lets the ball go, by the runs it brings. The page draws it on the ground.
 ZONES = {
     0: ["mid-off", "mid-on", "point", "cover"],
     1: ["square leg", "long-on", "fine leg", "third man", "long-off"],
@@ -113,8 +115,7 @@ def transition(state, *, bat_runs=0, extra=None, wicket=False, zone=None):
     return state, event
 
 def sample_delivery():
-    outcome = random.choices(["dot", "one", "two", "three", "four", "six", "wicket", "wide", "no_ball"],
-                             weights=[25, 31, 12, 2, 16, 6, 5, 2, 1])[0]
+    outcome = random.choices(list(CHANCES), weights=CHANCES.values())[0]
     if outcome == "wicket":
         return {"wicket": True, "zone": random.choice(CATCHES)}
     if outcome in ("wide", "no_ball"):

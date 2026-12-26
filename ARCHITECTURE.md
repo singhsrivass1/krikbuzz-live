@@ -92,7 +92,7 @@ The rule is the same everywhere: **the AI chooses words or picks an option. Code
 
 Groq's free plan gives each model 10 calls a minute and 100 a day, but a ball is bowled every 2.5 seconds. One call per ball would use up a model's day in four minutes. So the AI works ahead, and four things keep the number of calls low:
 
-- Commentary needs one call every 30 minutes, and none once there are 60 patterns for every kind of ball.
+- Commentary needs one call every 30 minutes, mostly for the balls that come most often, and none once there are 500 patterns.
 - Rules answer the easy questions. More than 350 typical ones, in English and Hinglish, are a unit test.
 - A question the AI has understood once is remembered, and answered with the newest numbers. When many fans ask the same at the same moment, they share one call.
 - Chat messages the AI has approved before cost no new call.
