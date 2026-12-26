@@ -59,7 +59,11 @@ class Relay:
             try:
                 async with self.redis.pubsub() as sub:
                     await sub.subscribe(self.channel)
-                    async for msg in sub.listen():
+                    while True:
+                        msg = await sub.get_message(timeout=3)
+                        if msg is None:
+                            await sub.ping()
+                            continue
                         if msg["type"] == "subscribe":
                             self.ready = True
                             logging.getLogger("uvicorn.error").info("Redis relay subscribed")

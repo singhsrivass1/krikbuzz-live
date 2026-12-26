@@ -34,7 +34,7 @@ async def main():
         db=apps[0].state.db
         with db.transaction(write=True) as c:
             c.execute("INSERT INTO matches(id,state) VALUES (?,?)",(match,json.dumps(initial_state())))
-        await asyncio.sleep(.5)
+        await asyncio.sleep(6)  # Stay subscribed across the five-second socket timeout.
         def ws(i,seq):
             return connect(f"ws://127.0.0.1:{servers[i][2].getsockname()[1]}/ws?matchId={match}&since={seq}")
         async with ws(1,0) as remote, ws(0,0) as local:

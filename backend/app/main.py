@@ -81,7 +81,7 @@ async def release_check(db, settings, client):
 
 def create_app(settings=None, *, moderation_transport=None):
     settings = settings or Settings.from_env()
-    target_url = os.getenv("NEON_DATABASE_URL")
+    target_url = os.getenv("NEON_DATABASE_URL") if os.getenv("FREEZE_DB") != "1" else None
     db = Database(settings)
     source = db
     if target_url:

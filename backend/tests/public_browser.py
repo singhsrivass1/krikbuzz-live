@@ -34,4 +34,21 @@ with sync_playwright() as p:
     expect(page.locator('#status')).to_have_text('Live',timeout=25000)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     print("Reconnected; mobile layout passed")
+    # Only this disposable browser receives a synthetic event. No OS permission needed.
+    assert len(page.request.get(page.url.rstrip("/")+"/api/push/key").json()["key"]) == 87
+    notification = ctx.service_workers[0].evaluate("""async () => {
+      let shown
+      const reg = self.registration
+      const original = reg.showNotification
+      try {
+        reg.showNotification = async (title,options) => {shown = [title,options.body,options.tag]}
+        const event = new PushEvent('push',{data:JSON.stringify({seq:42,body:"Demo 44/1"})})
+        event.waitUntil = promise => { self.check = promise }
+        self.dispatchEvent(event)
+        await self.check
+        return shown
+      } finally {reg.showNotification = original}
+    }""")
+    assert notification == ["Wicket!", "Demo 44/1", "wicket-42"], notification
+    print("Public push key and synthetic service-worker wicket notification passed")
     browser.close()
