@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-A live cricket match centre with a ball approximately every 2.5 seconds while the demo is active, a scorecard that is right to the ball, AI commentary, next-over predictions, moderated fan chat, and "Ask the match" by text or voice. Built by [Srivass Kumar](https://github.com/singhsrivass1) as a solo project for India AI Open 2026, Round 2, Full Stack Developer (Build).
+A live cricket match centre that is always on: whenever you open it, a ball is bowled every 2.5 seconds, with a scorecard that is right to the ball, AI commentary, next-over predictions, moderated fan chat, and "Ask the match" by text or voice. Built by [Srivass Kumar](https://github.com/singhsrivass1) as a solo project for India AI Open 2026, Round 2, Full Stack Developer (Build).
 
 **Live:** https://krikbuzz-live-nfux.onrender.com · **API docs:** [/docs](https://krikbuzz-live-nfux.onrender.com/docs) · **How it works:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Test runs:** [GitHub Actions](https://github.com/singhsrivass1/krikbuzz-live/actions)
 
