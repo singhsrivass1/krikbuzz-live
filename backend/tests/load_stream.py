@@ -57,7 +57,13 @@ async def exercise(count, directory):
                     cursor = start
                     for wave in range(3):
                         if wave:
-                            await asyncio.sleep(.65 + (i % 4) * .015)
+                            # Wait for three committed events even on busy CI runners.
+                            await ready.wait()
+                            if i == 0:
+                                while await current() < cursor + 3:
+                                    await asyncio.sleep(.05)
+                            await ready.wait()
+                            await asyncio.sleep((i % 4) * .015)
                         began = time.monotonic()
                         async with connect(f"ws://127.0.0.1:{port}/ws?matchId=demo&since={cursor}",
                                            compression=None) as ws:
