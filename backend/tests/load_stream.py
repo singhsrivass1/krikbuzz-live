@@ -44,7 +44,8 @@ async def exercise(count, directory):
                 await asyncio.sleep(.01)
             async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as api:
                 async def current():
-                    return (await api.get("/api/matches")).raise_for_status().json()[0]["seq"]
+                    matches = (await api.get("/api/matches")).raise_for_status().json()
+                    return next(m["seq"] for m in matches if m["id"] == "demo")
 
                 start = await current()
                 ready = asyncio.Barrier(count)

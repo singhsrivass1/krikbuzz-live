@@ -40,6 +40,7 @@ jobs:
         run: python -m tests.bonus
         env:
           REDIS_URL: redis://127.0.0.1:6379
+      - run: python -m tests.cutover
       - name: Exercise 64 WebSocket clients against Postgres
         run: python -m tests.load_stream 64
       - name: Race predictions and verify 64 live leaderboard subscribers
@@ -50,7 +51,6 @@ jobs:
         run: python -m tests.load_insights
       - name: Validate deployment probe against isolated Postgres fixture
         run: python -m tests.probe_fixture
-      - run: python -m tests.cutover
   windows:
     runs-on: windows-latest
     defaults:
