@@ -10,6 +10,7 @@ import re
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -18,7 +19,7 @@ from .config import Settings
 from .db import Database
 from .predictions import Prediction, leaderboard, submit
 from .stream import Hub
-from .store import get_balls, get_matches, seed_demo
+from .store import get_matches, seed_demo
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +106,7 @@ def create_app(settings=None, *, moderation_transport=None):
         await asyncio.to_thread(db.initialize)
         await asyncio.to_thread(seed_demo, db)
         await asyncio.to_thread(seed_admin, db, settings.admin_email, settings.admin_password)
+        await hub.history("demo")  # load the stored balls before the first fan arrives
         app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False,
             event_hooks={"request":[ProviderBudget().reserve]} if settings.production else None)
         app.state.editor = insights.Insights(db, settings, app.state.ai, hub.publish)
@@ -194,11 +196,20 @@ def create_app(settings=None, *, moderation_transport=None):
         return get_matches(db)
 
     @app.get("/api/matches/{match_id}/balls")
-    def balls(match_id: str, since: int = Query(0, ge=0)):
+    async def balls(match_id: str, since: int = Query(0, ge=0)):
         try:
-            return {"balls": get_balls(db, match_id, since)}
+            history, newest = await hub.history(match_id)
         except KeyError:
             raise HTTPException(404, "Match not found")
+
+        async def body():
+            """{"balls": [...]}, sent in pieces so a long history never holds up the live feed."""
+            before = '{"balls":['
+            async for page in history.pages(since, newest):
+                yield before + ",".join(page)
+                before = ","
+            yield "]}" if before == "," else before + "]}"
+        return StreamingResponse(body(), media_type="application/json")
 
     @app.post("/api/matches/{match_id}/simulate")
     async def simulate(match_id: str, user=Depends(current_user)):
