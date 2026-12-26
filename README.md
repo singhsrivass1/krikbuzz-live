@@ -138,7 +138,7 @@ Where AI is not used on purpose: scores, statistics, prediction points and the f
 
 ## Deployment
 
-Render runs one free web service in Singapore ([render.yaml](render.yaml)) with a free Postgres database in the same region. These settings are typed into Render and are never in this repository: `DATABASE_URL`, `GROQ_API_KEY`, and optionally `REDIS_URL`. Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Every setting is explained in [.env.example](.env.example).
+Render runs one free web service in Singapore ([render.yaml](render.yaml)). The Postgres database is at Neon, in the same region and also free, and it has no end date. These settings are typed into Render and are never in this repository: `DATABASE_URL`, `GROQ_API_KEY`, and optionally `REDIS_URL`. Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Every setting is explained in [.env.example](.env.example).
 
 - The server visits its own address every 10 minutes, because Render stops free servers after 15 quiet minutes: round the clock until 12 January, then from 8 AM to midnight in India.
 - The match pauses when nobody has used the site for 15 minutes, and continues within 3 seconds of the next visit. Free database hours are limited, and this way they are only used while somebody is there.

@@ -1,4 +1,6 @@
-# Session checkpoint
+# Progress log
+
+What was built each day, how it was tested, and what was measured on the live site. The newest part is at the end.
 
 ## 21 Dec 2026 — Phase 1
 
@@ -35,7 +37,7 @@ Verified Phase 3 CI. Implemented persistent chat, account-wide rolling limit, Gr
 
 ## Phase 5
 
-Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, three highlights per completed innings, grounded Q&A, controlled failure tests and a 64-socket inference stall test. Run tests.live_insights and tests.live_moderation with a private backend key before claiming live provider success. Next frontend work must handle chat, ball and insight message types independently and label fallback sources accurately. Keep the public endpoint and free-tier deployment checks pending.
+Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, three highlights per completed innings, grounded Q&A, controlled failure tests and a 64-socket inference stall test. The real AI is checked separately, with a private key.
 
 ## Phase 6
 
@@ -50,14 +52,7 @@ AI-assisted deployment setup includes a free Render blueprint, PostgreSQL pool, 
 
 [Public preview run](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51247075324) recorded 64 clients, 1,280 live samples and 64 reconnects matching REST. Median 143.37 ms, p95 493.22 ms, maximum 604.43 ms, clock uncertainty 119.41 ms. Maximum catch-up 2804.91 ms. The preview explicitly reported fallback Q&A. These measurements predate the database change.
 
-ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgres provisioning, the production Blueprint, GPT-OSS configuration, request throttling and answer source labels. Never infer live AI quality from mocked CI tests.
-
-### Candidate walkthrough
-
-1. Open the match centre in two tabs. Compare deliveries, switch to the scorecard, and reconnect one tab. Explain why only the ball sequence advances the replay cursor.
-2. Create a fan account, predict the next over and watch settlement. Show duplicate/late rejection and the leaderboard.
-3. Compare a run-rate answer with its ball number. Try an unsupported future prediction and explain the refusal. Identify fallback labels.
-4. Show a benign chat message and moderation handling. Keep admin credentials off camera. Explain why the single worker and free quotas limit this demo.
+ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgres provisioning, the production Blueprint, GPT-OSS configuration, request throttling and answer source labels.
 
 ## 24 Dec 2026 — verified deployment
 
@@ -65,7 +60,7 @@ ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgr
 
 [Deployed commit and CI](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510999584) added a time-limited private release check after the public test. Startup confirmed PostgreSQL, successful admin login and persisted sequence 86. Live moderation allowed one cricket compliment and blocked one threat without publishing either. ChatGPT assisted with the recovery retry, smoke test and documentation. This sample does not establish general moderation accuracy. Live innings summary selection and multi-instance operation remain unverified.
 
-Hosting uses one free Singapore web service and a private free Render database expiring 23 Jan 2027. The free web service may sleep. Preserve records before database expiry. Review the implementation and competition requirements before submitting personally.
+Hosting used one free web service in Singapore and a free Render database that would have expired on 23 January 2027. So the data moved to Neon on 26 December, where it has no end date (see below).
 
 ## 26 Dec 2026 — bonus verification
 
