@@ -59,7 +59,8 @@ PLAYER_RULES = [
     ("bowler", rf"bowl|econom|wicket|figures|{GIVEN}"), ("player_summary", "doing|about|playing"), ("batter", ""),
 ]
 TEAM_RULES = [
-    (None, f"{MOST}|{LEAST}|{LAST}|more|better|powerplay|first|each"), ("score", "winning|losing|ahead|the chase"),
+    (None, rf"{LEAST}|{LAST}|expensive|econom|partnership|\bover\b|more|better|powerplay|first|each"),
+    ("team_best", MOST, r"wicket|bowl|bat|scor|\bruns?\b"), (None, MOST), ("score", "winning|losing|ahead|the chase"),
     ("required_rate", "required|asking"), ("target", "need|chahiye|chasing|target"), ("result", r"\bwon\b|\bwin\b|jeeta"),
     ("current_bowler", "who|kaun", "bowling"), ("at_the_crease", "who|kaun", "batting"), ("teams", "batting|bowling|playing"),
     (None, "bowl"), ("team_score", ""),
@@ -126,7 +127,7 @@ def match_simple(question, story):
         return name and [{"name": name, "player": player}]
     if len(teams) == 1:
         name = first_rule(TEAM_RULES, text)
-        return name and [{"name": name} | ({"team": teams[0]} if name == "team_score" else {})]
+        return name and [{"name": name} | ({"team": teams[0]} if LOOKUPS[name]["needs"] else {})]
     name = first_rule(RULES, text)
     return name and [{"name": name}]
 

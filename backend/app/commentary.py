@@ -17,9 +17,9 @@ from collections import deque
 from pathlib import Path
 
 from .ai import WRITER
-from .cricket import CATCHES, OVERS, TEAMS, ZONES
+from .cricket import CATCHES, CHANCES, OVERS, TEAMS, ZONES
 
-PLENTY = 60         # patterns for one kind of ball. The AI stops when all kinds have as many
+PLENTY = 500        # patterns in all. Then the AI stops writing
 EVERY = 30 * 60     # seconds between two AI calls
 
 # kind of ball -> (the result as the AI is told, words of which every line needs one, places the ball can go to)
@@ -162,8 +162,9 @@ class Commentary:
 
     async def write_more(self):
         """One AI call: comments on 14 example balls. Returns the patterns that passed the check and are new."""
-        short = [kind for kind in KINDS if len(self.lines[kind]) < PLENTY]
-        kinds = [random.choice(short) for _ in range(14)]
+        # Most of them are of the kinds whose patterns come back soonest, such as dots and singles.
+        repeats = [CHANCES.get(kind, CHANCES["wicket"] / 2) / len(self.lines[kind]) for kind in KINDS]
+        kinds = random.choices(list(KINDS), weights=repeats, k=14)
         balls = [example(kind) for kind in kinds]
         styles = [ball | {"line": fill(random.choice(PICKED[kind]), ball["batter"], ball["bowler"], ball.get("place"))}
                   for kind in KINDS for ball in [example(kind)]]
@@ -186,8 +187,8 @@ class Commentary:
                 conn.execute("INSERT INTO phrases(kind,line) VALUES (?,?) ON CONFLICT DO NOTHING", (kind, line))
 
     async def keep_writing(self):
-        """Runs in the background until there are plenty of patterns for every kind of ball."""
-        while any(len(lines) < PLENTY for lines in self.lines.values()):
+        """Runs in the background until there are plenty of patterns."""
+        while sum(map(len, self.lines.values())) < PLENTY:
             try:
                 await self.write_more()
             except Exception:

@@ -6,6 +6,8 @@ TYPICAL = {
         Kitna score hua? | How many runs have been scored? | total runs? | How many runs so far? | How many runs do they have? | Is Delhi winning? | Which team is winning? | Who is ahead? | Is Mumbai losing? | How's the match? | Match kaisa chal raha hai? | How is Delhi doing in the chase?""",
     "team_score": """What is Mumbai's score? | How many runs did Delhi score? | How many wickets have Mumbai lost? |
         Delhi ka score kya hai? | Mumbai Meteors score | How many sixes have Delhi Falcons hit? | How is Mumbai doing? | How many wickets has Mumbai taken? | How many runs has Delhi conceded? | What is Mumbai's run rate?""",
+    "team_best": """Who is Mumbai's top scorer? | Best bowler for Delhi? | Mumbai ka best bowler kaun hai? | Who took most wickets for Mumbai? |
+        Who scored the most runs for Delhi? | Delhi ka sabse accha batsman kaun hai?""",
     "match_summary": "summary | Give me a summary | Tell me about the match | What did I miss?",
     "player_summary": "Dev Shah | Ved Singh | Tell me about Dev Shah | How is Ved Singh doing?",
     "fall_of_wickets": "Who is out? | Which batters are out? | Who all are out? | Kaun out hua?",
@@ -85,6 +87,6 @@ TYPICAL = {
         Who has the most runs and who has the most wickets? | Who is the player of the match? | Which team is better? | Who took four wickets? | What is the strike rate of the top scorer? | Which over had a wicket? | Who hit the sixes? |
         How many wides has Ved Singh bowled? | How many fours has Ved Singh conceded? | How many overs did Mumbai bowl? |
         How many runs has Dev Shah scored in this over? | How many overs did Ved Singh bowl in the powerplay? | Is Dev Shah the top scorer? |
-        Who took most wickets for Mumbai? | Who has bowled the most dot balls? | Which bowler is bowling the next over? |
+        What was Mumbai's best over? | Who is Mumbai's most expensive bowler? | Who has bowled the most dot balls? | Which bowler is bowling the next over? |
         How many times has Ved Singh bowled to Dev Shah?""",
 }

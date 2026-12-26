@@ -34,7 +34,9 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(matches[0]["id"], "demo")
         self.assertEqual(self.client.get("/api/matches/demo/balls?since=0").json(), {"balls":[]})
         self.assertEqual(self.client.get("/api/matches/missing/balls").status_code, 404)
-        self.assertEqual(self.client.get("/api/matches/demo/balls?since=-1").status_code, 422)
+        for since in (-1, 10**12):
+            self.assertEqual(self.client.get(f"/api/matches/demo/balls?since={since}").json(), {"balls":[]})
+        self.assertEqual(self.client.get("/api/matches/demo/balls?since=abc").status_code, 422)
 
     def test_page_is_never_stale_and_only_runs_our_own_scripts(self):
         for path in ("/", "/js/app.js", "/sw.js"):

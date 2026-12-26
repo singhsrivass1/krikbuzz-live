@@ -233,15 +233,27 @@ class KeepWritingTests(unittest.IsolatedAsyncioTestCase):
             calls.append(1)
             if len(calls) == 2:
                 raise OSError("the database is away")
-            kind = min(KINDS, key=lambda kind: len(writer.lines[kind]))
-            writer.lines[kind].extend(f"{len(calls)} {n}" for n in range(8))
+            writer.lines["dot"].extend(f"{len(calls)} {n}" for n in range(8))
 
         async def sleep(seconds):
             waits.append(seconds)
         with patch.object(writer, "write_more", write_more), patch.object(commentary.asyncio, "sleep", sleep), self.assertLogs():
             await writer.keep_writing()
-        self.assertTrue(all(len(lines) >= PLENTY for lines in writer.lines.values()))
+        self.assertGreaterEqual(sum(map(len, writer.lines.values())), PLENTY)
         self.assertEqual(set(waits), {commentary.EVERY})
+
+    async def test_most_new_lines_are_for_the_balls_that_repeat_most(self):
+        class Listener:
+            async def ask(self, instruction, data, **options):
+                asked.extend(ball["result"] for ball in data["balls"])
+        asked, writer = [], Commentary(ai=Listener())
+        random.seed(4)
+        for _ in range(100):
+            await writer.write_more()
+        count = {result: asked.count(result) for result in set(asked)}
+        self.assertGreater(count["no run"], 3 * count["SIX"])
+        self.assertGreater(count["1 run"], 3 * count["wide"])
+        self.assertEqual(len(count), len(KINDS))  # but every kind gets some
 
 
 if __name__ == "__main__":

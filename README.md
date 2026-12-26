@@ -29,7 +29,7 @@ These two are public on purpose. The only thing an admin can do is bowl an extra
 | M4 | Predict the next over: locked at its first ball, one per fan, 10 or 3 points, live leaderboard | Done | [predictions.py](backend/app/predictions.py) |
 | M5 | Live chat, 5 messages per 10 seconds, AI moderation with HTTP 422 | Done | [chat.py](backend/app/chat.py) |
 | M6a | One AI commentary line per ball, from the ball data, never blocking the feed | Done | [commentary.py](backend/app/commentary.py) |
-| M6b | "Ask the match": 41 statistics worked out from stored balls, the rest refused | Done | [questions.py](backend/app/questions.py), [stats.py](backend/app/stats.py) |
+| M6b | "Ask the match": 42 statistics worked out from stored balls, the rest refused | Done | [questions.py](backend/app/questions.py), [stats.py](backend/app/stats.py) |
 | M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done. Lighthouse on a simulated phone: performance 96, accessibility 100 | [web/](backend/web) |
 | G1 | WebSocket hub across servers with Redis | Done, two servers tested in CI. The live site runs one server | [relay.py](backend/app/relay.py) |
 | G2 | AI innings summary with 3 highlights | Done | [insights.py](backend/app/insights.py), [stats.py](backend/app/stats.py) |
@@ -80,7 +80,7 @@ GitHub Actions runs all of them on every push: on Linux with Postgres and Redis,
 | `GET /api/matches` | Anyone | Scoreboard, newest `seq`, and `prediction_window`, the only over open for predictions |
 | `GET /api/matches/demo/balls?since=<seq>` | Anyone | Every ball after `seq`, in order. `since=0` returns the whole history |
 | `GET /api/matches/demo/scorecard` | Anyone | Everything the page needs to start: both innings in full, the last highlights, the leaderboard and the last 40 balls |
-| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Other message types: `chat`, and `summary` when the AI has picked the highlights of an innings. Close code 1013: reconnect with your last `seq`. 1008: unknown match or `seq` |
+| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Without `since`: live balls only. Other message types: `chat`, and `summary` when the AI has picked the highlights of an innings. Close code 1013: reconnect with your last `seq`. 1008: unknown match |
 | `POST /api/matches/demo/predictions` | Fan | `{innings, over, bucket}`. `over` counts from 0, like in every ball. 409 when locked or already picked |
 | `GET /api/matches/demo/predictions` | Fan | Your own newest predictions and their points |
 | `GET /api/matches/demo/leaderboard` | Anyone | Points in the current match. Until its first points, the final table of the match before |
@@ -103,7 +103,7 @@ All AI calls go to Groq's free plan ([ai.py](backend/app/ai.py)). The rule every
 | Job | What the AI does | First model | When no AI answers |
 |---|---|---|---|
 | Commentary | Comments on example balls, ahead of time. Code turns the names into blanks, checks every word, and fills in the real ball | `qwen3.8-27b` | The best lines the AI wrote while the app was built ([lines.json](backend/app/lines.json)) |
-| Ask the match | Picks which of 41 statistics answer the question. Code works them out from stored balls | `gpt-oss-120b` | Common questions still work, by rules |
+| Ask the match | Picks which of 42 statistics answer the question. Code works them out from stored balls | `gpt-oss-120b` | Common questions still work, by rules |
 | Chat moderation | Answers block or allow, in any language | `gpt-oss-120b` | A word filter decides, so chat stays open |
 | Innings summary | Picks the three facts that matter most, out of up to eight that code has worked out | `gpt-oss-20b` | The score, the result and the top scorer |
 
@@ -121,7 +121,7 @@ AI tools wrote most of this code. The rules allow any AI tool, so here is what w
 | 26 Dec | ChatGPT | Wicket alerts, offline scorecard, voice, saved summaries, Redis, move to Neon | Two servers in CI, live checks in a mobile browser |
 | 26 Dec | Claude | Load tests at a tenth of a CPU core, which is what the free server has. Faster sign-ups, full history from memory, 27 kinds of questions, chat that stays open without AI, a server that stays awake, test logins, these documents | The same load tests before and after ([results](ARCHITECTURE.md#what-broke-and-what-changed)), new unit tests, all CI checks |
 | 26 Dec | Claude | The new design. Livelier commentary that is part of every ball, better innings highlights, fewer AI calls, page files from memory | A full visit in the engines of Chrome and Safari, automatic accessibility checks in 24 combinations of screen, theme and section, Lighthouse, 25 kinds of wrong AI lines as unit tests |
-| 26 Dec | Claude | A second round on the AI: commentary that sounds natural, milestones, 41 statistics instead of 27, three models that stand in for each other | Tests with the real models ([results](PROGRESS.md#26-dec-2026--the-ai-second-round)), more than 350 typical questions and 27 kinds of wrong or clumsy lines as unit tests |
+| 26 Dec | Claude | A second round on the AI: commentary that sounds natural, milestones, 42 statistics instead of 27, three models that stand in for each other | Tests with the real models ([results](PROGRESS.md#26-dec-2026--the-ai-second-round)), more than 350 typical questions and 27 kinds of wrong or clumsy lines as unit tests |
 
 Where AI output was rejected or replaced:
 
@@ -138,7 +138,7 @@ Where AI is not used on purpose: scores, statistics, prediction points and the f
 
 ## Deployment
 
-Render runs one free web service in Singapore ([render.yaml](render.yaml)) with a free Postgres database in the same region. These settings are typed into Render and are never in this repository: `DATABASE_URL`, `GROQ_API_KEY`, and optionally `REDIS_URL`. Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Every setting is explained in [.env.example](.env.example).
+Render runs one free web service in Singapore ([render.yaml](render.yaml)). The Postgres database is at Neon, in the same region and also free, and it has no end date. These settings are typed into Render and are never in this repository: `DATABASE_URL`, `GROQ_API_KEY`, and optionally `REDIS_URL`. Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Every setting is explained in [.env.example](.env.example).
 
 - The server visits its own address every 10 minutes, because Render stops free servers after 15 quiet minutes: round the clock until 12 January, then from 8 AM to midnight in India.
-- The match pauses when nobody has used the site for 15 minutes, and continues within 3 seconds of the next visit. Free database hours are limited, and this way they are only used while somebody is there.
+- The match pauses when nobody has used the site for 15 minutes, and continues within 3 seconds of the next visit. Free database hours are limited, and this way they are only used while somebody is there. A tab that was forgotten in the background hangs up after 30 minutes, and catches up when its fan returns.

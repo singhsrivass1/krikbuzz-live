@@ -217,12 +217,19 @@ def play(address, engine):
         print("ok  admin's extra ball, end of the innings and its highlights")
 
         # From here the page has added two innings and the start of a new match by itself. Is it still right?
+        # Meanwhile the tab is in the background. An old "Six!" must not wait there for the fan's return.
+        time.sleep(1.8)  # until the last "Out!" is gone
+        page.evaluate("window.away = true; Object.defineProperty(document, 'hidden', { get: () => window.away })")
         with patch("app.store.sample_delivery", return_value={"bat_runs": 6, "zone": "long-on"}):
-            bowl(2)
+            six = bowl(2)
+        expect(page.locator(f"#ball-{six['seq']}")).to_contain_text("Aditya Malik")
+        assert page.evaluate("document.getAnimations().filter((item) => !(item instanceof CSSTransition)).length") == 0
+        page.evaluate("window.away = false")
         with patch("app.store.sample_delivery", return_value={"wicket": True, "zone": "cover"}):
             assert bowl(10)["result"].startswith("Mumbai Meteors won by")
         bowl(8)
         expect(page.locator("#overs")).to_have_text("1.2 overs")
+        assert page.evaluate("document.querySelector('#shout').getAnimations().length") == 0  # the "Out!" ended with the next ball
         expect(page.locator("#summary h3")).to_have_text("Last innings: Delhi Falcons")
         expect(page.locator("#summary small")).to_contain_text("picked by AI")
         ours = page.evaluate("import('/js/match.js').then(({ match }) => match.info)")
@@ -230,6 +237,30 @@ def play(address, engine):
         assert ours == servers, [(key, ours.get(key), servers[key]) for key in servers if ours.get(key) != servers[key]]
         last = api.get("/api/matches/demo/balls?since=0").json()["balls"][-1]
         print("ok  after a whole match, the page's own scorecard equals the server's")
+
+        # A forgotten tab hangs up after half an hour, and catches up when its fan returns.
+        laptop = friend.page
+        laptop.clock.install()
+        look = "(away) => { Object.defineProperty(document, 'hidden', { get: () => away, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }"
+        laptop.evaluate(look, True)
+        laptop.clock.fast_forward("29:00")
+        friend.is_live()
+        laptop.clock.fast_forward("01:01")
+        expect(laptop.locator("#status")).to_have_attribute("data-state", "reconnecting")
+        expect(laptop).to_have_title("Krikbuzz Live")
+        last = bowl(3)
+        laptop.clock.run_for(20_000)
+        assert laptop.evaluate("sockets.at(-1).readyState >= WebSocket.CLOSING"), "the tab has called back"
+        laptop.evaluate(look, False)
+        friend.is_live()
+        expect(laptop.locator(f"#ball-{last['seq']}")).to_be_visible()
+        assert f"since={last['seq'] - 3}" in laptop.evaluate("sockets.at(-1).url")
+        # And a server that counts from 1 again: the page's own number is too high, so it loads the scorecard anew.
+        laptop.evaluate("import('/js/match.js').then(({ match }) => { match.seq += 1000; })")
+        last = bowl(1)
+        laptop.wait_for_timeout(1000)
+        assert laptop.evaluate("import('/js/match.js').then(({ match }) => match.seq)") == last["seq"]
+        print("ok  a forgotten tab hangs up, and catches up when its fan returns")
 
         if engine == "chromium":
             page.evaluate("navigator.serviceWorker.ready.then(() => true)")

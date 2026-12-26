@@ -36,6 +36,8 @@ The server first adds the fan to the live list, and then reads which ball is the
 
 - **Fan too slow:** when 128 messages are waiting, the server drops them and closes with code 1013. The page reconnects from its last `seq`.
 - **Fan away for hours:** all balls are kept, so a client that asks for them gets all of them. Our own page starts from the current score after an hour away, instead of replaying everything.
+- **Tab forgotten in the background:** after 30 minutes the page hangs up. When the fan comes back, it reconnects from its last `seq`.
+- **No `since`, or one that is still to come:** live balls only.
 - **Server restarted:** the history is read back from Postgres before the first fan is served.
 
 ## The ball history in memory
@@ -84,7 +86,7 @@ The rule is the same everywhere: **the AI chooses words or picks an option. Code
 
 - **Commentary.** In the background the AI comments on made-up example balls, such as "Ved Singh to Dev Shah, SIX, long-on". Code turns the names and the place in its line into blanks: `{batter} sends {bowler} sailing over {place}!` When a real ball is bowled, code takes the next pattern for that kind of ball and fills the blanks. That needs no AI call, so the line is part of the ball from the start and can't be late.
   The danger is a word that claims something the ball data doesn't say, such as "fifty", "yorker" or "again". So `lines.json` holds the best 172 patterns the AI wrote while the app was built, and `commentary.fits` only accepts a new one when it uses the words of these, with the same words next to the names. Milestones ("That's 50 for Shah, off 31 balls!") are added by code, from the ball's own scoreboard.
-- **Ask the match.** `questions.py` finds which of 41 lookups fit the question: by rules when every word is known, otherwise by asking the AI. The AI sees the question, the list of lookups and the names of the players and teams, never the score. It answers with names of lookups, and `clean` drops every name, player or over that doesn't exist. `stats.py` then works out the answer from stored balls. No matching lookup means a refusal, and typical questions that no ball can answer, such as "Who will win?", are refused by a rule. The worst a hostile question can do is get a true answer to a different question.
+- **Ask the match.** `questions.py` finds which of 42 lookups fit the question: by rules when every word is known, otherwise by asking the AI. The AI sees the question, the list of lookups and the names of the players and teams, never the score. It answers with names of lookups, and `clean` drops every name, player or over that doesn't exist. `stats.py` then works out the answer from stored balls. No matching lookup means a refusal, and typical questions that no ball can answer, such as "Who will win?", are refused by a rule. The worst a hostile question can do is get a true answer to a different question.
 - **Summary.** Code works out up to eight facts about the innings, such as the best bowler, the biggest over and the powerplay. The AI picks three by number, and the score must be one of them.
 - **Moderation.** The AI answers block or allow, nothing else. The message is passed as data, with an instruction to ignore commands inside it.
 
@@ -92,7 +94,7 @@ The rule is the same everywhere: **the AI chooses words or picks an option. Code
 
 Groq's free plan gives each model 10 calls a minute and 100 a day, but a ball is bowled every 2.5 seconds. One call per ball would use up a model's day in four minutes. So the AI works ahead, and four things keep the number of calls low:
 
-- Commentary needs one call every 30 minutes, and none once there are 60 patterns for every kind of ball.
+- Commentary needs one call every 30 minutes, mostly for the balls that come most often, and none once there are 500 patterns.
 - Rules answer the easy questions. More than 350 typical ones, in English and Hinglish, are a unit test.
 - A question the AI has understood once is remembered, and answered with the newest numbers. When many fans ask the same at the same moment, they share one call.
 - Chat messages the AI has approved before cost no new call.
@@ -117,6 +119,8 @@ Set `REDIS_URL` on every server, `SIMULATOR_ENABLED=false` on all but one, and `
 
 Render stops a free server after 15 minutes without visitors, and starting it again takes about a minute. So the server visits its own address every 10 minutes. The match itself pauses when nobody has used the site for 15 minutes, because free database hours are limited: at the smallest size Neon's free plan covers about 400 hours a month. The next visitor starts the match again within one ball.
 
+A forgotten tab would keep the match running all the same, so the page hangs up after 30 minutes in the background. Outgoing data is limited too: Render's free plan includes 5 GB a month. One ball costs 2.4 KB on its way to the database and 1.25 KB for each fan who is watching. A month with 8 hours of play a day therefore needs 0.9 GB for the database, and 0.45 GB for each fan who watches all of it.
+
 ## What breaks first at 100,000 fans
 
 Measured with this code on a test machine:
@@ -129,7 +133,7 @@ Measured with this code on a test machine:
 
 1. **CPU for sending breaks first.** One Python process uses one core. 100,000 fans need about 5.5 seconds of CPU per ball, and there is one second. So at least 6 to 10 processes behind a load balancer, connected through Redis. The database does not notice: it gets one small transaction per ball, however many fans there are, and replays come from memory.
 2. **Then the prediction lock.** All predictions for a match go through one row lock, one after the other. Tens of thousands in one over would need a queue that saves them in batches before the over starts.
-3. **Then the network.** 1.1 KB per ball to 100,000 fans is 110 MB every 2.5 seconds. Smaller messages would come next.
+3. **Then the network.** 1.25 KB per ball to 100,000 fans is 125 MB every 2.5 seconds. Smaller messages would come next.
 4. **Everyone arriving at once.** After a network failure all fans return together. The page already waits a random time that grows with each failed try. For the start of a big match, the page's files belong on a CDN, so that the servers only send balls.
 
 ## What broke, and what changed
@@ -146,7 +150,7 @@ The same tests before and after, with the server limited to a tenth of a CPU cor
 ## Trade-offs
 
 - **SQL in threads, not an async driver.** The code is easier to read and test. There is only one small transaction per ball, so it is fast enough.
-- **The full history is kept.** The brief asks for every ball after `seq`. A ball takes 1.4 KB in Postgres, so a match that ran day and night would add 50 MB a day. The pause keeps that small.
+- **The full history is kept.** The brief asks for every ball after `seq`. A ball takes 1.4 KB in Postgres, so a match that ran day and night would add 50 MB a day. The pause keeps that small. The price is paid by a client that asks for everything: 11 MB for the first 9,000 balls. If matches had to stay for months, old ones would move to compressed files.
 - **Chat stays open without AI.** A cleverly worded insult could get through while no AI answers. Closing the chat for every fan would be worse.
 - **The AI doesn't see the match situation.** It can't write "what a moment to hit a six". In return, a line is never wrong and never late, and code adds the milestones.
 - **The commentary check is strict.** Only about one in three good new lines passes it. A dull repeat is better than a clumsy or untrue line, and the picked lines already give enough variety for a whole match.

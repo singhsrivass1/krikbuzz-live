@@ -1,4 +1,6 @@
-# Session checkpoint
+# Progress log
+
+What was built each day, how it was tested, and what was measured on the live site. The newest part is at the end.
 
 ## 21 Dec 2026 — Phase 1
 
@@ -35,7 +37,7 @@ Verified Phase 3 CI. Implemented persistent chat, account-wide rolling limit, Gr
 
 ## Phase 5
 
-Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, three highlights per completed innings, grounded Q&A, controlled failure tests and a 64-socket inference stall test. Run tests.live_insights and tests.live_moderation with a private backend key before claiming live provider success. Next frontend work must handle chat, ball and insight message types independently and label fallback sources accurately. Keep the public endpoint and free-tier deployment checks pending.
+Verified Phase 4 CI. Added asynchronous commentary and persistent upgrades, three highlights per completed innings, grounded Q&A, controlled failure tests and a 64-socket inference stall test. The real AI is checked separately, with a private key.
 
 ## Phase 6
 
@@ -50,14 +52,7 @@ AI-assisted deployment setup includes a free Render blueprint, PostgreSQL pool, 
 
 [Public preview run](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51247075324) recorded 64 clients, 1,280 live samples and 64 reconnects matching REST. Median 143.37 ms, p95 493.22 ms, maximum 604.43 ms, clock uncertainty 119.41 ms. Maximum catch-up 2804.91 ms. The preview explicitly reported fallback Q&A. These measurements predate the database change.
 
-ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgres provisioning, the production Blueprint, GPT-OSS configuration, request throttling and answer source labels. Never infer live AI quality from mocked CI tests.
-
-### Candidate walkthrough
-
-1. Open the match centre in two tabs. Compare deliveries, switch to the scorecard, and reconnect one tab. Explain why only the ball sequence advances the replay cursor.
-2. Create a fan account, predict the next over and watch settlement. Show duplicate/late rejection and the leaderboard.
-3. Compare a run-rate answer with its ball number. Try an unsupported future prediction and explain the refusal. Identify fallback labels.
-4. Show a benign chat message and moderation handling. Keep admin credentials off camera. Explain why the single worker and free quotas limit this demo.
+ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgres provisioning, the production Blueprint, GPT-OSS configuration, request throttling and answer source labels.
 
 ## 24 Dec 2026 — verified deployment
 
@@ -65,7 +60,7 @@ ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgr
 
 [Deployed commit and CI](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510999584) added a time-limited private release check after the public test. Startup confirmed PostgreSQL, successful admin login and persisted sequence 86. Live moderation allowed one cricket compliment and blocked one threat without publishing either. ChatGPT assisted with the recovery retry, smoke test and documentation. This sample does not establish general moderation accuracy. Live innings summary selection and multi-instance operation remain unverified.
 
-Hosting uses one free Singapore web service and a private free Render database expiring 23 Jan 2027. The free web service may sleep. Preserve records before database expiry. Review the implementation and competition requirements before submitting personally.
+Hosting used one free web service in Singapore and a free Render database that would have expired on 23 January 2027. So the data moved to Neon on 26 December, where it has no end date (see below).
 
 ## 26 Dec 2026 — bonus verification
 
@@ -151,7 +146,7 @@ This time the prompts were tried with the real models before the deployment, in 
 | Commentary | Clumsy AI lines, or two to three standard ones per kind of ball | 172 natural AI lines come with the code, and new ones may only use the same words |
 | Milestones | None | "That's 50 for Shah, off 31 balls!", the batter's score at a wicket, the last over of a chase, the result |
 | Free AI calls a day | 100, one model | 300, three models that stand in for each other |
-| "Ask the match" | 27 statistics | 41, and typical questions that no ball can answer are refused without the AI |
+| "Ask the match" | 27 statistics | 42, and typical questions that no ball can answer are refused without the AI |
 | Typical questions with the right statistic, by rules alone | Not tested as a whole | More than 350, as a unit test |
 
 Then the app's own code was tried with the real models:
@@ -163,3 +158,29 @@ Then the app's own code was tried with the real models:
 Other checks: 95 unit tests, the load tests, a fan's whole visit in Chrome's engine, no accessibility violations in 24 combinations, and all 37 checks of a separate black-box script that goes through the brief, on a database filled by the version before.
 
 Claude wrote these changes and tests.
+
+### Checked on the live site
+
+[All checks](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51951073095) passed after the deployment, which happened between two balls, one second apart:
+
+- 64 fans, 1,280 live samples: median 134 ms, slowest 182 ms (clock uncertainty 113 ms). 64 reconnects without a gap, and all 8,252 balls in 1.28 seconds.
+- Every ball since the deployment has a natural line, and the AI picked the highlights of the next innings.
+- 15 questions: rules answered in 0.13 seconds, the real AI in 0.4 to 0.7. "Who will win?", "How many runs did Shubman Gill make?" and "Is anyone injured?" were refused.
+- A spoken question, a wicket alert and the scorecard without a network, in a mobile browser.
+
+Found and fixed on the way: "Who is out?" listed the batters in batting order, not in the order they fell. "Mumbai ka best bowler kaun hai?" named the best bowler of the match, who was from Delhi. In a tab that wakes up, an old "Four!" could show for a moment. Long names were cut off on screens between 1,000 and 1,100 pixels.
+
+### Can it run on its own until 31 January?
+
+The free limits, checked against measured numbers:
+
+| Limit | Use | Safe because |
+|---|---|---|
+| Render: 750 hours a month | 744 in a month with 31 days | It is the only app that runs, and from 12 January it sleeps at night |
+| Neon: 100 compute hours, or 400 hours of play | Only while somebody is on the site | The match pauses after 15 quiet minutes |
+| Render: 5 GB of outgoing data a month | 84 MB to the database for a day of nonstop play, and 43 MB for each fan | The same pause |
+| Groq: 100 calls a day for each of three models | 1 per innings, 2 an hour for new lines, the rest for questions and chat | Rules answer the easy questions, and standard lines and highlights are ready without AI |
+
+One hole was left: a forgotten tab in the background kept the match running day and night, which would have used up the database hours in 17 days. Now the page hangs up after 30 minutes in the background and catches up when its fan returns.
+
+A WebSocket without `since`, or with one that is still to come, now gets the live balls only. Before, it got the whole history or was refused.
