@@ -33,7 +33,7 @@ window.SpeechRecognition = class {
   stop() {}
 };
 window.spoken = [];
-if (window.speechSynthesis) speechSynthesis.speak = (voice) => spoken.push(voice.text);
+if (window.speechSynthesis) Object.getPrototypeOf(speechSynthesis).speak = (voice) => spoken.push(voice.text);
 """
 # Delivers a wicket to the service worker as a push service would, and returns the notification it shows.
 WICKET_PUSH = """async () => {

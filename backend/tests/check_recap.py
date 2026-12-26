@@ -13,6 +13,8 @@ async def verify():
                 if item["summary_source"] == "fallback":
                     continue
                 ball = (await api.get(f"/balls?since={item['ball_seq'] - 1}")).raise_for_status().json()["balls"][0]
+                if "highlights" not in ball:
+                    continue  # stored by the version before 26 December
                 assert ball["seq"] == item["ball_seq"] and ball["scoreboard"]["complete"]
                 assert len(set(item["summary"])) == 3 and set(item["summary"]) <= set(ball["highlights"])
                 assert ball["highlights"][0] in item["summary"]

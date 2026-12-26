@@ -196,7 +196,7 @@ def highlights(card):
     facts.append(f"The biggest over was over {number + 1}, with {many(overs[number]['runs'], 'run')} off {overs[number]['bowler']}.")
     if len(overs) > 6:
         runs, wickets = (sum(overs[number][key] for number in range(6)) for key in ("runs", "wickets"))
-        facts.append(f"The powerplay brought {many(runs, 'run')} and {many(wickets, 'wicket')}.")
+        facts.append(f"The powerplay brought {many(runs, 'run')} {'for ' + many(wickets, 'wicket') if wickets else 'without a wicket'}.")
     if len(overs) == OVERS:
         facts.append(f"The last five overs brought {many(sum(overs[number]['runs'] for number in range(15, 20)), 'run')}.")
     facts.append(f"{card.team} hit {boundary_text(card)}.")
