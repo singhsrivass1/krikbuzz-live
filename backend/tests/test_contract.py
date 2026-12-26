@@ -35,6 +35,14 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/matches/missing/balls").status_code, 404)
         self.assertEqual(self.client.get("/api/matches/demo/balls?since=-1").status_code, 422)
 
+    def test_page_is_never_stale_and_only_runs_our_own_scripts(self):
+        for path in ("/", "/app.js", "/sw.js"):
+            headers = self.client.get(path).headers
+            self.assertEqual(headers["cache-control"], "no-cache", path)
+            self.assertIn("default-src 'self'", headers["content-security-policy"], path)
+        self.assertNotIn("content-security-policy", self.client.get("/api/matches").headers)
+        self.assertNotIn("content-security-policy", self.client.get("/docs").headers)
+
     def test_signup_login_and_duplicate_rejection(self):
         response = self.signup()
         self.assertEqual(response.status_code, 200)

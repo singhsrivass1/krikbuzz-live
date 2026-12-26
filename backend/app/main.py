@@ -60,6 +60,26 @@ class NoteVisits:
         await self.app(scope, receive, send)
 
 
+class PageHeaders:
+    """Browsers check for a newer page every time, and the page may only load our own scripts."""
+    HEADERS = {"cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "same-origin",
+               "content-security-policy": "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; "
+                                          "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; "
+                                          "frame-ancestors 'none'"}
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message["headers"], *((name.encode(), value.encode())
+                                                             for name, value in self.HEADERS.items())]
+            await send(message)
+        is_page = scope["type"] == "http" and not scope["path"].startswith(("/api", "/docs", "/openapi"))
+        await self.app(scope, receive, send_with_headers if is_page else send)
+
+
 class ProviderBudget:
     """Shared rolling limits for the single production worker."""
     def __init__(self):
@@ -176,6 +196,7 @@ def create_app(settings=None, *, moderation_transport=None):
             return await call_next(request)
 
     app.add_middleware(NoteVisits, hub=hub)
+    app.add_middleware(PageHeaders)
     app.state.db = db
     app.state.hub = hub
     bearer = HTTPBearer(auto_error=False)
