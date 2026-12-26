@@ -150,8 +150,10 @@ function addBall(ball) {
   saveSoon();
 }
 
+// Draws once, however many balls arrived together. It uses a timer because a tab in the background
+// gets no animation frames, and its title should still show the score.
 function drawSoon() {
-  drawTimer ??= requestAnimationFrame(() => { drawTimer = null; emit("info"); }); // once per frame, however many balls arrived
+  drawTimer ??= setTimeout(() => { drawTimer = null; emit("info"); }, 16);
 }
 
 export const currentCard = () => match.info?.scorecards.at(-1);
