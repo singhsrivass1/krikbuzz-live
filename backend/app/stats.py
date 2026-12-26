@@ -10,7 +10,7 @@ from functools import cached_property
 from fastapi import HTTPException
 
 from .cricket import LOOKS, OVERS, TEAMS, TEAM_NAMES, result_text, scoreboard
-from .predictions import window
+from .predictions import standings, window
 
 LOOKUPS = {}
 RECENT = 40  # balls that come with the scorecard, so that the page can show commentary at once
@@ -41,6 +41,7 @@ def read_story(db, match):
             picked = conn.execute("SELECT payload FROM insights WHERE match_id=? AND seq=?",
                                   (match, story.innings_end["seq"])).fetchone()
             story.summary = summary_of(story.innings_end, picked and json.loads(picked["payload"]))
+        story.standings = standings(conn, match, state["cycle"])
     return story
 
 
@@ -95,7 +96,7 @@ class Story:
                       for n in range(1, state["innings"] + 1)]
         self.card = self.cards[-1]  # the innings being played
         self.innings_end = next((ball for ball in [*reversed(balls), before] if ball and "summary" in ball), None)
-        self.summary = None
+        self.summary = self.standings = None
         self.recent = []  # the newest balls as JSON text, also those of the match before
 
     def players(self):
@@ -166,6 +167,7 @@ def overview(s):
     """What the page needs to draw both innings. After that it adds every live ball itself."""
     return {"seq": s.seq, "cycle": s.state["cycle"], "innings": s.state["innings"], "result": finished(s),
             "last_result": last_result(s), "next_over": window(s.state), "summary": s.summary,
+            "standings": s.standings,
             "teams": [{"name": name, **LOOKS[name]} for name in TEAM_NAMES], "scorecards": [details(s, card) for card in s.cards]}
 
 

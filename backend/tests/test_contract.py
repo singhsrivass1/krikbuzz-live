@@ -44,6 +44,20 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("content-security-policy", self.client.get("/api/matches").headers)
         self.assertNotIn("content-security-policy", self.client.get("/docs").headers)
 
+    def test_page_files_are_compressed_and_sent_only_when_they_changed(self):
+        packed = self.client.get("/style.css", headers={"accept-encoding": "gzip"})
+        plain = self.client.get("/style.css", headers={"accept-encoding": "identity"})
+        self.assertEqual((packed.headers["content-encoding"], packed.headers["content-type"]), ("gzip", "text/css; charset=utf-8"))
+        self.assertNotIn("content-encoding", plain.headers)
+        self.assertEqual(packed.text, plain.text)
+        self.assertLess(int(packed.headers["content-length"]) * 2, int(plain.headers["content-length"]))
+        again = self.client.get("/style.css", headers={"if-none-match": packed.headers["etag"]})
+        self.assertEqual((again.status_code, again.content), (304, b""))
+        head = self.client.head("/")
+        self.assertEqual((head.status_code, head.content, self.client.get("/index.html").text), (200, b"", self.client.get("/").text))
+        for path in ("/app.py", "/js/", "/../app/main.py", "/js/unknown.js"):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+
     def test_the_offline_copy_has_every_file_of_the_page(self):
         """The service worker saves a list of files. One that is missing, or misspelt, would break the page offline."""
         web = Path(__file__).resolve().parent.parent / "web"

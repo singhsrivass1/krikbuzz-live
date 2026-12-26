@@ -72,19 +72,22 @@ def leaders(conn, match, cycle):
     return [dict(row) for row in rows.fetchall()]
 
 
-def leaderboard(db, match):
+def standings(conn, match, cycle):
     """Points in the match being played. Until its first points, the final table of the match before."""
+    rows = leaders(conn, match, cycle)
+    if not rows and (final := leaders(conn, match, cycle - 1)):
+        return {"cycle": cycle - 1, "leaderboard": final}
+    return {"cycle": cycle, "leaderboard": rows}
+
+
+def leaderboard(db, match):
     with db.transaction() as conn:
         if conn.postgres:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         row = conn.execute("SELECT seq,state FROM matches WHERE id=?", (match,)).fetchone()
         if row is None:
             raise KeyError(match)
-        cycle = json.loads(row["state"])["cycle"]
-        rows = leaders(conn, match, cycle)
-        if not rows and (final := leaders(conn, match, cycle - 1)):
-            rows, cycle = final, cycle - 1
-        return {"cycle": cycle, "seq": row["seq"], "leaderboard": rows}
+        return {"seq": row["seq"], **standings(conn, match, json.loads(row["state"])["cycle"])}
 
 
 def settle(conn, event):

@@ -8,6 +8,7 @@ from .relay import Relay
 import logging
 import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, WebSocket
 from fastapi.responses import StreamingResponse
@@ -19,6 +20,7 @@ from .config import Settings
 from .db import Database
 from .keepalive import keep_awake
 from .limits import RateLimit
+from .page import PageFiles
 from .predictions import Prediction, leaderboard, my_predictions, submit
 from .stream import Hub
 from .store import get_matches, seed_demo
@@ -58,26 +60,6 @@ class NoteVisits:
         if scope["type"] in ("http", "websocket") and scope["path"] != "/api/health":
             self.hub.last_visit = time.monotonic()
         await self.app(scope, receive, send)
-
-
-class PageHeaders:
-    """Browsers check for a newer page every time, and the page may only load our own scripts."""
-    HEADERS = {"cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "same-origin",
-               "content-security-policy": "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; "
-                                          "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; "
-                                          "frame-ancestors 'none'"}
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        async def send_with_headers(message):
-            if message["type"] == "http.response.start":
-                message["headers"] = [*message["headers"], *((name.encode(), value.encode())
-                                                             for name, value in self.HEADERS.items())]
-            await send(message)
-        is_page = scope["type"] == "http" and not scope["path"].startswith(("/api", "/docs", "/openapi"))
-        await self.app(scope, receive, send_with_headers if is_page else send)
 
 
 class ProviderBudget:
@@ -201,7 +183,7 @@ def create_app(settings=None, *, moderation_transport=None):
             return await call_next(request)
 
     app.add_middleware(NoteVisits, hub=hub)
-    app.add_middleware(PageHeaders)
+    app.add_middleware(PageFiles, folder=Path(__file__).resolve().parent.parent / "web")
     app.state.db = db
     app.state.hub = hub
     bearer = HTTPBearer(auto_error=False)
@@ -326,9 +308,6 @@ def create_app(settings=None, *, moderation_transport=None):
         selected = hub.relay.choose() if hub.relay else hub
         await selected.serve(ws, matchId, since)
 
-    from pathlib import Path
-    from fastapi.staticfiles import StaticFiles
-    app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent.parent / "web", html=True), name="web")
     return app
 
 app = create_app()

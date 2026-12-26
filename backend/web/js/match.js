@@ -21,7 +21,7 @@ export function start() {
   const saved = read(SAVED); // shows a scorecard at once, also with no network
   if (saved) {
     match.savedAt = saved.at;
-    show(saved.info, saved.balls);
+    try { show(saved.info, saved.balls); } catch { /* saved by another version of this page */ }
   }
   addEventListener("online", reconnectNow);
   addEventListener("offline", () => { setState("offline"); socket?.close(); });
@@ -170,6 +170,7 @@ function applyToCard(ball) {
   Object.assign(card, { runs: board.runs, wickets: board.wickets, overs: board.overs, rate: board.run_rate,
                         target: board.target, complete: board.complete });
   Object.assign(info, { innings: ball.innings, next_over: ball.prediction_window, result: ball.result ?? null });
+  if (ball.leaderboard) info.standings = { cycle: ball.cycle, leaderboard: ball.leaderboard }; // at the end of an over
 }
 
 function saveSoon() {

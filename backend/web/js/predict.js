@@ -6,7 +6,7 @@ import { ballsBowled, currentCard, match, on } from "./match.js";
 import { $, el, plural } from "./dom.js";
 
 let picks = new Map(); // "cycle-innings-over" -> { bucket, points, void }
-let table = { rows: [], seq: -1, cycle: 0 }, drawnFor = 0, busy = false, hintText = "";
+let drawn = "", busy = false, hintText = "";
 
 const keyOf = (item) => `${item.cycle}-${item.innings}-${item.over}`;
 const label = (bucket) => bucket.replace("-", "\u2013");
@@ -18,27 +18,19 @@ export function startPredict() {
   });
   on("info", draw);
   on("connected", refresh);
-  on("ball", ({ ball, old }) => {
-    if (ball.leaderboard) setTable({ rows: ball.leaderboard, seq: ball.seq, cycle: ball.cycle }); // with the last ball of an over
-    if (!old && ball.over_finished) showResult(ball);
-  });
+  on("ball", ({ ball, old }) => { if (!old && ball.over_finished) showResult(ball); });
   onUserChange(() => { picks = new Map(); refresh(); });
 }
 
+// The fan's own picks, after connecting and after signing in.
 async function refresh() {
-  try {
-    const [{ leaderboard: rows, seq, cycle }, mine] = await Promise.all([
-      api("/api/matches/demo/leaderboard"), user() ? api("/api/matches/demo/predictions") : { predictions: [] }]);
-    setTable({ rows, seq, cycle });
-    picks = new Map(mine.predictions.map((item) => [keyOf(item), item]));
-  } catch { /* shown again after the next over */ }
+  if (user()) {
+    try {
+      const { predictions } = await api("/api/matches/demo/predictions");
+      picks = new Map(predictions.map((item) => [keyOf(item), item]));
+    } catch { /* the page still works, and a second pick for the same over is refused by the server */ }
+  }
   draw();
-}
-
-function setTable(newer) {
-  if (newer.seq < table.seq) return;
-  table = newer;
-  drawTable();
 }
 
 async function pick(bucket) {
@@ -77,7 +69,7 @@ function draw() {
   }
   if (mine) hintText = "";
   drawHint();
-  if (drawnFor !== match.info.cycle) drawTable(); // a new match has started
+  drawTable();
 }
 
 function ballsLeft() {
@@ -100,11 +92,14 @@ function showResult(ball) {
 }
 
 function drawTable() {
-  drawnFor = match.info?.cycle;
-  const me = user()?.id, rows = table.rows.map((row, place) => ({ ...row, rank: place + 1 }));
+  const { cycle, standings } = match.info, me = user()?.id;
+  const wanted = JSON.stringify([standings, cycle, me]);
+  if (wanted === drawn) return;
+  drawn = wanted;
+  const rows = standings.leaderboard.map((row, place) => ({ ...row, rank: place + 1 }));
   const shown = rows.slice(0, 10), mine = rows.find((row) => row.user_id === me);
   if (mine && !shown.includes(mine)) shown.push(mine);
-  const last = rows.length > 0 && table.cycle < drawnFor;
+  const last = rows.length > 0 && standings.cycle < cycle;
   $("board").replaceChildren(
     ...(last ? [el("p", { class: "hint" }, "Final table of the last match. Predict an over to start the new one.")] : []),
     rows.length
