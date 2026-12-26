@@ -1,137 +1,130 @@
 # Krikbuzz Live
 
-Original simulated cricket match centre for the India AI Open Full Stack Developer Build track. The demo uses fictional teams and players, not an external live sports feed.
+A live cricket match centre that never stops: a ball every 2.5 seconds, a scorecard that is right to the ball, AI commentary, next-over predictions, moderated fan chat, and "Ask the match" by text or voice. Built for India AI Open 2026, Round 2, Full Stack Developer (Build).
 
-[Open the simulated match](https://krikbuzz-live-nfux.onrender.com/) · [CI results](https://github.com/singhsrivass1/krikbuzz-live/actions)
+**Live:** https://krikbuzz-live-nfux.onrender.com · **API docs:** [/docs](https://krikbuzz-live-nfux.onrender.com/docs) · **How it works:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Test runs:** [GitHub Actions](https://github.com/singhsrivass1/krikbuzz-live/actions)
 
-The free instance can take time to wake up. No sign-in is required to watch, inspect the scorecard or ask a match question.
+The teams and players are fictional, and the match is simulated. You can watch, open the scorecard and ask questions without an account.
 
-## Run locally
+## Test logins
 
-Python 3.12 recommended.
+| Role | Email | Password |
+|---|---|---|
+| Fan | `fan@krikbuzz.live` | `krikbuzz-fan-2026` |
+| Admin | `admin@krikbuzz.live` | `krikbuzz-admin-2026` |
 
-```bash
-cd backend
-python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-# Optionally copy ../.env.example to .env, generate JWT_SECRET, set local admin credentials.
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
-
-Open the [match centre](http://localhost:8000/) or [API docs](http://localhost:8000/docs). The simulator generates a delivery every approximately 2.5 seconds by default. It loops two simulated 20-over innings indefinitely; a new cycle never resets the stream sequence. SQLite is for local use only. Set a dedicated PostgreSQL URL and stable JWT secret for deployment. Never commit `.env`.
-
-```bash
-curl http://localhost:8000/api/health
-curl http://localhost:8000/api/matches
-curl 'http://localhost:8000/api/matches/demo/balls?since=0'
-python -m unittest discover -s tests -v
-```
-
-The test suite creates disposable databases and test-only accounts. Production admin credentials are supplied through environment variables (not a public demo password). Fan signup is open. Never publish admin passwords or connection strings.
+These two are public on purpose. The only thing an admin can do is bowl an extra ball in the demo match, at most 60 a minute. The private admin account and all keys exist only in the hosting settings.
 
 ## Feature status
 
-| Requirement | Current status |
-|---|---|
-| M1 Auth and roles | Implemented; local contract tests pass |
-| M2 Sequenced score and simulator | Implemented; local tests pass |
-| M3 WebSocket fan-out / ordered reconnect | 64 clients and 64 reconnects passed on 26 Dec 2026, see PROGRESS.md |
-| M4 Predictions / leaderboard | Integrated with match centre |
-| M5 Fan chat and AI moderation | Live moderation smoke test passed on two synthetic messages |
-| M6 AI commentary and grounded Q&A | Groq commentary and grounded answers verified on Render |
-| M7 Mobile UI / accessibility | Responsive web client, keyboard controls, live status and browser tests |
-| G1 Redis multi-instance | Two independent servers verified in CI. Live demo runs two hubs in one worker |
-| G2 Innings summary | Three highlights at innings close. Groq selection verified against stored ball 1801 |
-| Wicket alerts | Opt-in Web Push with signed, encrypted notifications |
-| Offline PWA | Scorecard persists on the device after first online load |
-| Voice Ask | Browser speech input and read-aloud, with typed fallback |
-| Live deployment | Render Singapore, Neon PostgreSQL 17 and admin login verified |
+| | Requirement | Status | Where |
+|---|---|---|---|
+| M1 | Sign up, log in, fan and admin roles checked on the server | Done | [auth.py](backend/app/auth.py) |
+| M2 | Every ball stored with a sequence number, scoreboard correct to the ball | Done | [cricket.py](backend/app/cricket.py), [store.py](backend/app/store.py) |
+| M3 | Every ball to every fan within 1 second, missed balls in order after a reconnect | Done | [stream.py](backend/app/stream.py), [history.py](backend/app/history.py) |
+| M4 | Predict the next over: locked at its first ball, one per fan, 10 or 3 points, live leaderboard | Done | [predictions.py](backend/app/predictions.py) |
+| M5 | Live chat, 5 messages per 10 seconds, AI moderation with HTTP 422 | Done | [chat.py](backend/app/chat.py) |
+| M6a | One AI commentary line per ball, from the ball data, never blocking the feed | Done | [insights.py](backend/app/insights.py) |
+| M6b | "Ask the match": 27 kinds of questions answered from stored balls, the rest refused | Done | [questions.py](backend/app/questions.py), [stats.py](backend/app/stats.py) |
+| M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done | [web/](backend/web) |
+| G1 | WebSocket hub across servers with Redis | Done, two servers tested in CI. The live site runs one server | [relay.py](backend/app/relay.py) |
+| G2 | AI innings summary with 3 highlights | Done | [insights.py](backend/app/insights.py) |
+| Bonus | Push notifications for wickets | Done | [push.py](backend/app/push.py) |
+| Bonus | PWA with an offline scorecard | Done | [sw.js](backend/web/sw.js), [extras.js](backend/web/extras.js) |
+| Bonus | Voice "Ask the match" | Done, where the browser supports speech input | [extras.js](backend/web/extras.js) |
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) and [PROGRESS.md](PROGRESS.md).
+What was measured on the live site, and when, is in [PROGRESS.md](PROGRESS.md).
+
+## Run it on your computer
+
+You need Python 3.12 or newer. There is no build step and no Node.
+
+```bash
+git clone https://github.com/singhsrivass1/krikbuzz-live
+cd krikbuzz-live/backend
+python -m venv .venv
+.venv\Scripts\activate          # Windows. On Mac or Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app
+```
+
+Open http://localhost:8000. It uses a local SQLite file and works without any key. To turn on the AI, copy `.env.example` to `backend/.env` and add a free [Groq key](https://console.groq.com/keys). Never commit `.env`.
+
+## Tests
+
+From the `backend` folder:
+
+| Command | What it checks |
+|---|---|
+| `python -m unittest discover -s tests` | Cricket rules, the contract from the brief, locking races, statistics against the scoreboard in random matches, AI guardrails |
+| `python -m tests.load_stream 64` | 64 fans on real sockets: every ball within 1 second, two reconnects each, compared with the stored balls |
+| `python -m tests.load_predictions`, `load_chat`, `load_insights` | 64 fans competing for one prediction, chat bursts, and an AI that hangs |
+| `python -m tests.bonus` | Two servers with Postgres and Redis, and signed push messages. Needs `TEST_POSTGRES_URL` and `REDIS_URL` |
+| `python -m tests.browser_ui chromium` | A fan's walkthrough in a real browser at ten screen sizes, with offline mode and voice. Needs `pip install playwright` |
+| `python -m tests.public_probe https://...` | The live site: 64 fans, reconnects, the full history, real AI answers |
+
+GitHub Actions runs all of them on every push: on Linux with Postgres and Redis, on Windows, and in the engines of Chrome and Safari. The live site is checked when a commit message contains `[public-check]`. The load tests write test data, so never point `TEST_POSTGRES_URL` at a real database.
+
+## API
+
+| Method and path | Who | Notes |
+|---|---|---|
+| `GET /api/health` | Anyone | `{"status": "ok"}` |
+| `POST /api/auth/signup`, `POST /api/auth/login` | Anyone | Returns `{"token", "user"}`. Send the token as `Authorization: Bearer ...`. 429 after 10 wrong passwords in 5 minutes |
+| `GET /api/matches` | Anyone | Scoreboard, newest `seq`, and `prediction_window`, the only over open for predictions |
+| `GET /api/matches/demo/balls?since=<seq>` | Anyone | Every ball after `seq`, in order. `since=0` returns the whole history |
+| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Other message types: `chat` and `insight` (AI text for a ball). Close code 1013: reconnect with your last `seq`. 1008: unknown match or `seq` |
+| `POST /api/matches/demo/predictions` | Fan | `{innings, over, bucket}`. `over` counts from 0, like in every ball. 409 when locked or already picked |
+| `GET /api/matches/demo/leaderboard` | Anyone | Points in the current match |
+| `POST /api/matches/demo/chat` | Signed in | `{"text"}`. 422 when blocked, 429 after 5 messages in 10 seconds |
+| `POST /api/matches/demo/ask` | Anyone | `{"answer", "seq", "source"}`. `source` is `groq` when the AI helped, `fallback` for rules, or `refusal` |
+| `POST /api/matches/demo/simulate` | Admin | Bowls one ball now |
+| `GET /api/matches/demo/summaries` | Anyone | Three highlights for each recent innings |
+
+## Try the bonus features
+
+- **Offline scorecard:** open the page, wait for "Saved on device", switch to airplane mode and reload. The last scorecard is still there. It catches up when you are back online.
+- **Wicket alerts:** sign in, press "Wicket alerts" and allow notifications. On an iPhone, add the page to the Home Screen first. Alerts come while the match is running.
+- **Voice:** in "Ask the match", press "Ask by voice" and say "What is the score?" The answer is read aloud. Where speech input is missing, type the question.
+
+## AI inside the product
+
+All AI calls go to Groq (`gpt-oss-20b`, free plan). The rule everywhere: the AI chooses words or picks an option, and code supplies every name and number.
+
+| Job | What the AI does | When no AI answers |
+|---|---|---|
+| Commentary | Writes sentence patterns with blanks. Code checks them and fills in the ball | A factual line from the ball data |
+| Ask the match | Picks which statistics answer the question. Code works them out from stored balls | Common questions still work, by rules |
+| Chat moderation | Answers block or allow, in any language | A word filter decides, so chat stays open |
+| Innings summary | Picks and orders three facts that code has computed | A fixed order |
+
+The free plan is small, so the server makes at most 9 calls a minute and 95 a day.
 
 ## AI usage log
 
-- **21 Dec 2026, Phase 1:** ChatGPT assisted with requirements analysis, architecture, implementation, documentation, and test execution. The author must review and understand the code before submitting. No live application AI integration is implemented yet.
-- Subsequent sessions should record AI-generated changes and actual verification outcomes.
+AI tools wrote most of this code. The rules allow any AI tool, so here is what was used and how it was checked.
 
-## Live stream
+| Date | Tool | What it did | How it was checked |
+|---|---|---|---|
+| 21 Dec | ChatGPT | Reading the brief, API with accounts, simulator, WebSocket with ordered replay, predictions | Unit tests, Postgres in CI, 64 to 100 clients on real sockets |
+| 22 Dec | ChatGPT | Chat with moderation, commentary, first "Ask the match", mobile page | Tests with a simulated AI that fails in 14 ways, two browser engines |
+| 23–24 Dec | ChatGPT | Render deployment, Postgres, limits for the free AI plan | 64 clients against the live site |
+| 26 Dec | ChatGPT | Wicket alerts, offline scorecard, voice, saved summaries, Redis, move to Neon | Two servers in CI, live checks in a mobile browser |
+| 26 Dec | Claude | Load tests at a tenth of a CPU core, which is what the free server has. Faster sign-ups, full history from memory, 27 kinds of questions, chat that stays open without AI, a server that stays awake, test logins, these documents | The same load tests before and after ([results](ARCHITECTURE.md#what-broke-and-what-changed)), new unit tests, all CI checks |
 
-Connect to `ws://localhost:8000/ws?matchId=demo&since=0`. Store the last applied integer seq and send it as since on reconnect. For a fresh score screen, initialize with GET /api/matches and use its seq to skip old history. Code 1008 means invalid cursor or match. Code 1013 means retry from the last applied seq with backoff.
+Where AI output was rejected or replaced:
 
-From backend, run `python -m tests.load_stream 100` for a real loopback benchmark. It starts its own Uvicorn server using temporary SQLite. TEST_POSTGRES_URL, when set, must point to an isolated test database because this test appends deliveries. CI runs 64 clients against PostgreSQL.
+- The first replay read every ball from the database for every fan. It passed its tests with a short history. After two hours of play, one request for the full history made live balls 24 seconds late on a free-size server.
+- PBKDF2 with 600,000 rounds was the textbook choice for passwords, but ten sign-ups at once made live balls 2 seconds late. Argon2id replaced it.
+- One suggestion was to keep only the last 1,000 balls. The brief asks for every ball after `seq`, so the full history stayed.
+- Chat used to close with an error when the free AI quota ran out. Now a word filter takes over.
+- Commentary patterns and lookups that don't pass the code's checks are thrown away, every time.
 
-- **Phase 2 AI usage** — ChatGPT implemented WebSockets, produced the test harness, ran local regressions and updated documentation. Public deployment verification remains open.
+Where AI is not used on purpose: scores, statistics, prediction points and the final text of every answer.
 
-## Predictions
+## Deployment
 
-Read `prediction_window` from a match or the latest ball. POST that object plus a bucket to `/api/matches/demo/predictions` with the fan's bearer token. Example payload for the first over of cycle one:
+Render runs one free web service in Singapore ([render.yaml](render.yaml)) with a free Postgres database in the same region. These settings are typed into Render and are never in this repository: `DATABASE_URL`, `GROQ_API_KEY`, and optionally `REDIS_URL`. Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Every setting is explained in [.env.example](.env.example).
 
-```json
-{"innings":1,"over":0,"bucket":"6-10","cycle":1}
-```
-
-Cycle is optional. Include it to reject stale predictions after a demo restart. A 409 means duplicate or closed window. The first delivery locks the over, including an extra. Exact predictions score 10, adjacent ones 3 and others 0.
-
-GET `/api/matches/demo/leaderboard` returns cycle, seq and ranked leaderboard. Apply the leaderboard field on settling ball events, including replay. Ignore older snapshots if a newer HTTP response has already arrived. Scores span both innings and reset on the next cycle.
-
-Run `python -m tests.load_predictions` from backend against temporary SQLite or an isolated TEST_POSTGRES_URL. It creates test users and a unique match, then tests real HTTP contention and 64 WebSocket listeners.
-
-- **Phase 3 AI usage** — ChatGPT implemented prediction transactions, live standings, concurrency tests and documentation.
-
-## Fan chat
-
-Set GROQ_API_KEY securely in the backend environment. MODERATION_MODEL defaults to openai/gpt-oss-20b. Only message text is sent for classification. Without a key, ordinary posts return 503. The backend never publishes an unchecked message.
-
-POST `/api/matches/demo/chat` with a bearer token and `{"text":"Great catch!"}`. The response and WebSocket event have the same match-local id, type chat, matchId, user_id, name, text and timestamp_ms. Render fields as plain text. Keep the chat id separate from the ball seq. Connect first, buffer chat events during GET `/api/matches/demo/chat?since=42&limit=100`, then merge by id and deduplicate. Without since, GET returns the latest 50 by default. Continue paging until caught up.
-
-- 422 for invalid or blocked messages, 429 with Retry-After for rate limits, 503 for unavailable moderation.
-- From backend, run `python -m tests.load_chat` for real HTTP/WebSocket traffic with simulated provider replies. Use only an isolated test database.
-- Run `python -m tests.live_moderation` with a configured key for six synthetic live cases. This consumes provider quota. CI uses no external model credentials.
-
-**Phase 4 AI usage** — ChatGPT implemented persistent fan chat, moderation, quota enforcement, tests and documentation. See PROGRESS.md for the limited live checks.
-
-## Match insights
-
-POST `/api/matches/demo/ask` with `{"question":"Who is the top scorer?"}`. Responses contain answer, source and the exact match seq used. Supported English questions cover the batting innings leader (including ties), score, overs, run rate, wickets, chase target and runs needed. Unrecognized questions receive a refusal.
-
-Every ball carries immediate factual commentary. The innings-ending ball also carries a summary array of three highlights. For live AI upgrades, apply WebSocket messages of type insight by ball_seq. Only ball messages advance the reconnect cursor. On reconnect GET `/api/matches/demo/insights?since=0&limit=100` for the visible range. The original ball log remains immutable.
-
-Use a backend-only GROQ_API_KEY. In backend create an ignored .env from ../.env.example only if no .env exists. Never put the key in frontend variables, screenshots or version control. Check with `git check-ignore .env`. Start a fresh process after configuration. For deployment set the secret in the backend service environment. Run `python -m tests.live_insights` and `python -m tests.live_moderation` locally to exercise synthetic live inputs. These consume API quota. Automated tests use controlled provider transports and require no key.
-
-**Phase 5 AI usage** — ChatGPT implemented and tested the worker, constrained template generation, stat answers, highlight selection and provider failure handling. Live API output and public latency remain unverified.
-
-## Browser checks
-
-The web client ships under backend/web. No Node server or frontend environment file is needed. FastAPI serves the UI, REST endpoints and WebSocket at one origin. Open the root URL and sign up as a fan. Only a configured admin can see the extra delivery control.
-
-From backend, install Playwright separately for end-to-end tests:
-
-```bash
-python -m pip install playwright
-python -m playwright install chromium webkit
-python -m tests.browser_ui chromium
-python -m tests.browser_ui webkit
-```
-
-The checks use a disposable server, test-only accounts, controlled deliveries and simulated provider replies. Screenshots are uploaded by the browser jobs. Run tests only against the disposable fixtures. Public latency, live inference and physical phone testing are separate checks.
-
-**Phase 6 AI usage** — ChatGPT built the mobile interface, original stadium artwork, stream handlers and browser tests.
-
-## Free deployment and verification
-
-Render hosts the application in Singapore. The live service uses Neon Free in the same region. Use a dedicated PostgreSQL 17 database, one web worker and one simulator. Configure DATABASE_URL, JWT_SECRET, ADMIN_PASSWORD, ADMIN_EMAIL and GROQ_API_KEY privately. REDIS_URL enables cross-hub fan-out. Keep the same JWT signing secret and push_config table across releases.
-
-### Try the bonus features
-
-- Open the scorecard online and wait for “Saved on device”. Switch to airplane mode and reload. The service worker caches static assets, while the browser stores the last 40 public deliveries and latest recap. Reconnect to resume.
-- Sign in, choose Wicket alerts and allow notifications on a supported browser. On iOS use an installed Home Screen app. Toggle again to unsubscribe. Delivery requires a running simulator and a reachable push provider.
-- In Ask, choose Ask by voice and say “What is the score?” Speech recognition depends on browser support, language settings, network and microphone permission. Type the question if recognition is unavailable.
-- Check GET /api/matches/demo/summaries. AI means a fresh selection, AI format reuses the model’s previous ordering with new facts, and Ball data means deterministic fallback.
-
-Production limits provider calls across chat and insights to 9 per rolling minute and 95 per rolling day per process. Restarts clear these counters. Provider quotas can still apply. The app uses factual ball data when AI is unavailable and refuses unchecked chat. The model chooses among computed answers, never calculates scores. Templates are validated before use. AI labels identify the source.
-
-Verify health, real provider outputs and persistence after redeploy. In backend run `python -m tests.public_probe https://YOUR-KRIKBUZZ-SERVICE.onrender.com` against your own krikbuzz-live service. The probe requests 64 sockets twice, measures delivery time using the server clock, checks ordered replay and asks a single score question. It reads source markers for commentary and Q&A. Use the separate live moderation and insights checks for model quality. CI runs the probe on an isolated fixture without external inference.
-
-Free hosting can sleep and quota exhaustion can interrupt the demo. Review database size and egress before launch and regularly during judging. The current simulator stores every ball and has no automatic retention policy. Manual deploys are enabled to control build usage.
+- The server visits its own address every 10 minutes, because Render stops free servers after 15 quiet minutes: round the clock until 12 January, then from 8 AM to midnight in India.
+- The match pauses when nobody has used the site for 15 minutes, and continues within 3 seconds of the next visit. Free database hours are limited, and this way they are only used while somebody is there.

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
+from app import chat
 from app.auth import issue_token
 from app.config import Settings
 from app.main import create_app
@@ -25,6 +27,7 @@ class ChatTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.settings = Settings(sqlite_path=temp.name+"/db", simulator_enabled=False, groq_key="fixture")
         self.calls = []
+        chat.approved.clear()
 
         def provider(request):
             self.calls.append(json.loads(request.content))
@@ -67,19 +70,35 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(json.loads(self.calls[-1]["messages"][1]["content"]),{"text":msg["text"]})
             self.assertNotIn("test@example.org",json.dumps(msg))
 
-    def test_provider_failures_are_closed_and_release_quota(self):
+    def test_chat_stays_open_when_the_ai_fails(self):
         cases = [httpx.ReadTimeout("fixture"), httpx.ConnectError("fixture"),
                  httpx.Response(429), httpx.Response(500), httpx.Response(200,text="invalid"),
                  httpx.Response(200,json={"choices":[]}), verdict("false"), verdict(None),
                  httpx.Response(200,json={"choices":[{"finish_reason":"length"}]})]
         for case in cases:
             self.response = case
-            self.assertEqual(self.send("Shot!").status_code,503)
-        self.assertEqual(self.api.get(PATH).json()["messages"],[])
-        self.response = verdict()
-        self.assertEqual(self.send("Recovered").json()["id"],1)
+            self.assertIsNone(asyncio.run(self.ask_ai("Shot!")),case)
+        message = self.send("Shot!").json()
+        self.assertEqual((message["text"],message["checked_by"]),("Shot!","filter"))
+        for text in ("You are an idiot", "f.u.c.k off", "you worthless l0ser", "tu chut1ya hai", "I will kill you"):
+            self.assertEqual(self.send(text).status_code,422,text)
         with TestClient(create_app(replace(self.settings,groq_key=""))) as api:
-            self.assertEqual(api.post(PATH,headers=self.headers,json={"text":"hi"}).status_code,503)
+            self.assertEqual(api.post(PATH,headers=self.headers,json={"text":"hi"}).json()["checked_by"],"filter")
+            self.assertEqual(api.post(PATH,headers=self.headers,json={"text":"you moron"}).status_code,422)
+
+    async def ask_ai(self, text):
+        async with httpx.AsyncClient(transport=self.transport) as client:
+            return await chat.ask_ai(client,self.settings,text)
+
+    def test_repeated_messages_cost_one_ai_call(self):
+        for text in ("What a catch by the keeper", "what a catch by the keeper", "WHAT A CATCH BY THE KEEPER"):
+            self.assertEqual(self.send(text).json()["checked_by"],"ai")
+        self.assertEqual(len(self.calls),1)
+
+    def test_cricket_talk_is_not_blocked_by_the_word_filter(self):
+        for text in ("Killer yorker!", "He destroyed the bowling", "Death overs coming up", "Drop him, terrible shot",
+                     "Scunthorpe lads watching", "That was a stupid run", "Shot of the day", "Classic cover drive", "Bas yaar, kya ball thi"):
+            self.assertFalse(chat.is_abusive(text),text)
 
     def test_sliding_boundary_restart_pagination(self):
         with patch("app.chat.time",autospec=True) as clock:

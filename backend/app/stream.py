@@ -1,6 +1,7 @@
 """Single-process live stream. Each socket has exactly one sender."""
 import asyncio
 import json
+import time
 from collections import defaultdict
 from contextlib import contextmanager
 
@@ -9,37 +10,39 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from .store import append_ball
 from .chat import save
-
-
-def head(db, match):
-    with db.transaction() as conn:
-        row = conn.execute("SELECT seq FROM matches WHERE id=?", (match,)).fetchone()
-        return row["seq"] if row else None
-
-
-def page(db, match, since, through):
-    with db.transaction() as conn:
-        return conn.execute(
-            "SELECT seq,payload FROM balls WHERE match_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT 128",
-            (match, since, through),
-        ).fetchall()
+from .history import History, newest_seq
 
 
 class Hub:
-    def __init__(self, db):
+    def __init__(self, db, histories=None):
         self.db = db
+        self.histories = {} if histories is None else histories  # match -> History
         self.enrich = None
         self.relay = self.wickets = None
         self.listeners = defaultdict(set)
         self.chat_writer = asyncio.Lock()
         self.writer = asyncio.Lock()
-        self.readers = asyncio.Semaphore(8)
+        self.last_visit = time.monotonic()
+
+    def idle(self, seconds):
+        """True when no fan is connected and nobody has used the site for this long."""
+        connected = self.listeners or (self.relay and self.relay.secondary.listeners)
+        return not connected and time.monotonic() - self.last_visit > seconds
+
+    async def history(self, match):
+        """The balls of one match and its newest seq. KeyError for an unknown match."""
+        if match not in self.histories:
+            if await asyncio.to_thread(newest_seq, self.db, match) is None:
+                raise KeyError(match)
+            self.histories.setdefault(match, History(self.db, match))
+        history = self.histories[match]
+        return history, await history.catch_up()
 
     async def deliver(self, match="demo"):
         return await self.commit(self.writer, append_ball, self.db, match)
 
-    async def chat(self, match, user, ticket, text):
-        return await self.commit(self.chat_writer, save, self.db, match, user, ticket, text)
+    async def chat(self, match, user, ticket, text, checked_by):
+        return await self.commit(self.chat_writer, save, self.db, match, user, ticket, text, checked_by)
 
     async def commit(self, lock, operation, *args):
         # A cancelled HTTP request must not leave a committed ball unpublished.
@@ -64,6 +67,8 @@ class Hub:
 
     def fanout(self, event):
         payload = json.dumps(event)
+        if event.get("type") == "ball" and event["matchId"] in self.histories:
+            self.histories[event["matchId"]].add(event["seq"], payload)
         for queue in self.listeners.get(event["matchId"], ()):
             if queue.full():
                 # Discard backlog and signal retry. The client resumes from its last applied seq.
@@ -86,16 +91,16 @@ class Hub:
                 del self.listeners[match]
 
     async def send(self, ws, match, cursor, through, queue):
-        while cursor < through:
-            async with self.readers:
-                rows = await asyncio.to_thread(page, self.db, match, cursor, through)
-            if not rows:
+        if cursor < through:
+            async for page in self.histories[match].pages(cursor, through):
+                for start in range(0, len(page), 50):
+                    async with asyncio.timeout(10):
+                        for text in page[start:start + 50]:
+                            await ws.send_text(text)
+                    await asyncio.sleep(0)  # live balls to other fans go first
+                cursor += len(page)
+            if cursor != through:
                 return 1013
-            for row in rows:
-                if row["seq"] != cursor + 1:
-                    return 1013
-                await asyncio.wait_for(ws.send_text(row["payload"]), 3)
-                cursor += 1
         while True:
             item = await queue.get()
             if item is None:
@@ -114,8 +119,10 @@ class Hub:
     async def serve(self, ws: WebSocket, match, since):
         # Register before reading the high-water mark. Overlap is safe because send skips duplicates.
         with self.subscribe(match) as queue:
-            async with self.readers:
-                through = await asyncio.to_thread(head, self.db, match)
+            try:
+                _, through = await self.history(match)
+            except KeyError:
+                through = None
             await ws.accept()
             if through is None or since > through:
                 await ws.close(code=1008)

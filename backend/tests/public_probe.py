@@ -11,6 +11,27 @@ import httpx
 from websockets.asyncio.client import connect
 
 
+async def check_history(get, path):
+    """The contract: since=0 returns every ball ever bowled, in order."""
+    started = time.monotonic()
+    balls = (await get(path+"/balls?since=0"))["balls"]
+    if [ball["seq"] for ball in balls] != list(range(1,len(balls)+1)):
+        raise RuntimeError("The history has a gap")
+    print(len(balls),"balls from the start in",round(time.monotonic()-started,2),"s, no gaps")
+
+
+async def check_questions(api, path):
+    """These need the real model. A used-up free quota gives a warning, an invented answer an error."""
+    for question,expected in (("Arjun Rao ne kitne run banaye?","Arjun Rao"),("How many runs did Virat Kohli make?",None),
+                              ("Who will win the match?",None)):
+        result = (await api.post(path+"/ask",json={"question":question})).raise_for_status().json()
+        print(question,"->",result["source"],"|",result["answer"])
+        if expected is None and result["source"]!="refusal":
+            raise RuntimeError("Expected a refusal")
+        if expected and expected not in result["answer"]:
+            print("::warning::Question not understood. Check the AI quota.")
+
+
 async def verify(base, *, local=False):
     if not local and not re.fullmatch(r"https://krikbuzz-live(?:-[a-z0-9-]+)?\.onrender\.com", base):
         raise ValueError("Expected your krikbuzz-live Render service origin")
@@ -82,6 +103,7 @@ async def verify(base, *, local=False):
         expected = history[:windows[-1]+10-start]
         if any(events!=expected for events in cohorts):
             raise RuntimeError("Replay differs from persisted history")
+        await check_history(get,path)
         if len(latencies)!=1280 or len(recovery)!=64:
             raise RuntimeError("Incomplete cohort")
         latencies.sort()
@@ -105,6 +127,9 @@ async def verify(base, *, local=False):
             if not any(row["commentary_source"]=="groq_template" for row in check):
                 raise RuntimeError("No model-generated template observed")
             print("Groq Q&A and commentary source markers observed")
+            async with connect(uri+str(await head()),open_timeout=30) as ws:
+                print("WebSocket compression:",ws.response.headers.get("Sec-WebSocket-Extensions") or "off")
+            await check_questions(api,path)
 
 
 if __name__=="__main__":

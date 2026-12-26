@@ -20,14 +20,6 @@ def get_matches(db):
                             "prediction_window": window(state)})
         return matches
 
-def get_balls(db, match_id, since):
-    with db.transaction() as conn:
-        if conn.execute("SELECT id FROM matches WHERE id=?", (match_id,)).fetchone() is None:
-            raise KeyError(match_id)
-        rows = conn.execute("SELECT payload FROM balls WHERE match_id=? AND seq>? ORDER BY seq",
-                            (match_id, since)).fetchall()
-        return [json.loads(row["payload"]) for row in rows]
-
 def append_ball(db, match_id="demo", delivery=None):
     with db.transaction(write=True) as conn:
         # SQLite obtains a write lock at BEGIN IMMEDIATE; Postgres locks only this match row.

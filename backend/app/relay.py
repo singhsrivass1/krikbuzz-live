@@ -15,7 +15,7 @@ class Relay:
         self.redis = Redis.from_url(url, socket_connect_timeout=2, socket_timeout=5)
         self.owner = uuid4().hex
         self.primary = primary
-        self.secondary = Hub(primary.db)
+        self.secondary = Hub(primary.db, primary.histories)
         self.out = asyncio.Queue(128)
         self.ready = False
         self.turn = False

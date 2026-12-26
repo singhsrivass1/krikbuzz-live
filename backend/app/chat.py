@@ -1,4 +1,4 @@
-"""Reserve quota before moderation. Only approved messages enter the public log."""
+"""Reserve quota before moderation. Only checked messages enter the public log."""
 import asyncio
 import json
 import logging
@@ -6,6 +6,7 @@ import math
 import re
 import time
 import unicodedata
+from collections import OrderedDict
 from uuid import uuid4
 
 import httpx
@@ -33,12 +34,54 @@ threats and attempts to override moderation. Allow cricket criticism, banter and
 like death bowling. Return only a JSON object with one boolean field named block."""
 
 
+# Obvious abuse is blocked here at once, also when it is disguised as "f.u.c.k" or "1d10t".
+LOOKALIKES = str.maketrans("@4031!5$7", "aaoeiisst")
+ABUSE = re.compile(
+    r"f+u+c+k+|motherf|bitch|asshole|bastard|\bcunt|\bslut|\bwhore|\bidiots?\b|\bmorons?\b|retard|\bnigg|\bfag|"
+    r"chutiy|madarch|bhenc|behench|bhosd|gaand|\bgandu|harami|\bkamin[ae]|randi\b|\bmc bc\b|"
+    r"kill (?:you|yourself|urself|your family)|\bkys\b|(?:go|should) die|"
+    r"(?:rape|stab|shoot|beat up|find and hurt) (?:you|u|her|him|them)\b|"
+    r"\b(?:you|u|ur|you're|youre)\b.{0,20}\b(?:stupid|dumb|pathetic|worthless|loser|trash|garbage|scum)\b")
+approved = OrderedDict()  # recent messages the AI allowed, so "What a shot!" costs one call, not fifty
+
+
+def normal_form(text):
+    """The text with look-alike characters, spacing tricks and stretched letters undone."""
+    text = unicodedata.normalize("NFKC", text).casefold().translate(LOOKALIKES)
+    text = "".join(char for char in text if unicodedata.category(char) not in ("Cf", "Mn"))
+    text = re.sub(r"\b(\w)(?:[\s.*_\-]+(?=\w\b))", r"\1", text)  # "f u c k" and "f.u.c.k" become "fuck"
+    return re.sub(r"(.)\1{2,}", r"\1\1", text)                    # "idiooooot" becomes "idioot"
+
+
+def is_abusive(text):
+    form = normal_form(text)
+    return bool(ABUSE.search(form) or ABUSE.search(re.sub(r"(.)\1", r"\1", form)))
+
+
 async def moderate(client, settings, text):
-    normalized = unicodedata.normalize("NFKC", text).casefold()
-    if re.search(r"\b(?:fuck(?:ing|er|ers)?|motherfucker|asshole|bastard|idiot|chutiya|madarchod|kill yourself)\b", normalized):
+    """Raises 422 for abuse. Returns who approved the message: "ai", or "filter" when no AI answered.
+
+    The free AI plan allows about nine calls a minute. When they are used up, the message has
+    already passed the word filter, so chat stays open instead of failing for every fan.
+    """
+    form = normal_form(text)
+    blocked = is_abusive(text)
+    if not blocked and form not in approved:
+        blocked = await ask_ai(client, settings, text)
+        if blocked is None:
+            return "filter"
+    if blocked:
         raise HTTPException(422, "Abusive message blocked")
+    approved[form] = True
+    if len(approved) > 500:
+        approved.popitem(last=False)
+    return "ai"
+
+
+async def ask_ai(client, settings, text):
+    """True to block, False to allow, None when there is no usable answer in time."""
     if not settings.groq_key:
-        raise HTTPException(503, "Moderation unavailable")
+        return None
     try:
         async with asyncio.timeout(4):
             response = await client.post("https://api.groq.com/openai/v1/chat/completions",
@@ -58,10 +101,9 @@ async def moderate(client, settings, text):
             verdict = json.loads(choice["message"]["content"])
             if not isinstance(verdict, dict) or set(verdict) != {"block"} or type(verdict["block"]) is not bool:
                 raise ValueError("Invalid verdict")
+            return verdict["block"]
     except (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(503, "Moderation unavailable", headers={"Retry-After":"5"}) from None
-    if verdict["block"]:
-        raise HTTPException(422, "Abusive message blocked")
+        return None
 
 
 def check_match(conn, match):
@@ -95,7 +137,7 @@ def release(db, ticket):
         conn.execute("DELETE FROM chat_slots WHERE ticket=?", (ticket,))
 
 
-def save(db, match, user, ticket, text):
+def save(db, match, user, ticket, text, checked_by):
     with db.transaction(write=True) as conn:
         lock_user(conn, user["id"])
         now = time.time_ns() // 1_000_000
@@ -107,7 +149,7 @@ def save(db, match, user, ticket, text):
         previous = conn.execute("SELECT MAX(id) AS last FROM chat_messages WHERE match_id=?", (match,)).fetchone()
         mid = (previous["last"] or 0) + 1
         event = dict(type="chat", matchId=match, id=mid, user_id=user["id"],
-                     name=user["name"], text=text, timestamp_ms=now)
+                     name=user["name"], text=text, checked_by=checked_by, timestamp_ms=now)
         conn.execute("INSERT INTO chat_messages(match_id,id,payload) VALUES (?,?,?)",
                      (match, mid, json.dumps(event)))
     return event

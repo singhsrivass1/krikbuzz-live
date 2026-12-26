@@ -10,15 +10,18 @@ import re
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket
+from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .auth import authenticated_user, create_user, issue_token, login, seed_admin
+from .auth import authenticated_user, create_user, issue_token, login, seed_admin, seed_demo_logins
 from .config import Settings
 from .db import Database
+from .keepalive import keep_awake
+from .limits import RateLimit
 from .predictions import Prediction, leaderboard, submit
 from .stream import Hub
-from .store import get_balls, get_matches, seed_demo
+from .store import get_matches, seed_demo
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,18 @@ class SignupBody(LoginBody):
         if not value.strip():
             raise ValueError("Name is required")
         return value.strip()
+
+class NoteVisits:
+    """Remembers when somebody last used the site. Render's health check and our own keep-awake
+    visits don't count, so the match can pause when nobody is there."""
+    def __init__(self, app, hub):
+        self.app, self.hub = app, hub
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket") and scope["path"] != "/api/health":
+            self.hub.last_visit = time.monotonic()
+        await self.app(scope, receive, send)
+
 
 class ProviderBudget:
     """Shared rolling limits for the single production worker."""
@@ -88,10 +103,14 @@ def create_app(settings=None, *, moderation_transport=None):
         from dataclasses import replace
         db = Database(replace(settings, database_url=target_url))
     hub = Hub(db)
+    wrong_passwords = RateLimit(10, 300, "Too many wrong passwords. Try again in a few minutes.")
+    extra_balls = RateLimit(60, 60, "Too many extra balls. Try again in a minute.")
 
     async def run_simulator():
         while True:
             await asyncio.sleep(settings.ball_interval)
+            if settings.pause_minutes and hub.idle(settings.pause_minutes * 60):
+                continue  # the next visitor starts the match again within one ball
             try:
                 await hub.deliver()
             except Exception:
@@ -105,6 +124,9 @@ def create_app(settings=None, *, moderation_transport=None):
         await asyncio.to_thread(db.initialize)
         await asyncio.to_thread(seed_demo, db)
         await asyncio.to_thread(seed_admin, db, settings.admin_email, settings.admin_password)
+        if settings.demo_logins:
+            await asyncio.to_thread(seed_demo_logins, db)
+        await hub.history("demo")  # load the stored balls before the first fan arrives
         app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False,
             event_hooks={"request":[ProviderBudget().reserve]} if settings.production else None)
         app.state.editor = insights.Insights(db, settings, app.state.ai, hub.publish)
@@ -120,9 +142,12 @@ def create_app(settings=None, *, moderation_transport=None):
             Relay(hub_url, hub).start()
         worker = asyncio.create_task(app.state.editor.run())
         task = asyncio.create_task(run_simulator()) if settings.simulator_enabled and os.getenv("FREEZE_DB") != "1" else None
+        awake = asyncio.create_task(keep_awake(settings.public_url)) if settings.production and settings.public_url else None
         try:
             yield
         finally:
+            if awake:
+                awake.cancel()
             hub.enrich = None
             if hub.relay:
                 await hub.relay.close()
@@ -150,6 +175,7 @@ def create_app(settings=None, *, moderation_transport=None):
                 return JSONResponse({"detail": "Moving database. Retry shortly."}, status_code=503)
             return await call_next(request)
 
+    app.add_middleware(NoteVisits, hub=hub)
     app.state.db = db
     app.state.hub = hub
     bearer = HTTPBearer(auto_error=False)
@@ -186,7 +212,7 @@ def create_app(settings=None, *, moderation_transport=None):
 
     @app.post("/api/auth/login")
     def signin(body: LoginBody):
-        user = login(db, body.email, body.password)
+        user = login(db, body.email, body.password, wrong_passwords)
         return {"token": issue_token(user, settings.jwt_secret), "user": user}
 
     @app.get("/api/matches")
@@ -194,16 +220,26 @@ def create_app(settings=None, *, moderation_transport=None):
         return get_matches(db)
 
     @app.get("/api/matches/{match_id}/balls")
-    def balls(match_id: str, since: int = Query(0, ge=0)):
+    async def balls(match_id: str, since: int = Query(0, ge=0)):
         try:
-            return {"balls": get_balls(db, match_id, since)}
+            history, newest = await hub.history(match_id)
         except KeyError:
             raise HTTPException(404, "Match not found")
+
+        async def body():
+            """{"balls": [...]}, sent in pieces so a long history never holds up the live feed."""
+            before = '{"balls":['
+            async for page in history.pages(since, newest):
+                yield before + ",".join(page)
+                before = ","
+            yield "]}" if before == "," else before + "]}"
+        return StreamingResponse(body(), media_type="application/json")
 
     @app.post("/api/matches/{match_id}/simulate")
     async def simulate(match_id: str, user=Depends(current_user)):
         if user["role"] != "admin":
             raise HTTPException(403, "Administrator access required")
+        extra_balls.use(user["id"])
         try:
             return await hub.deliver(match_id)
         except KeyError:
@@ -234,11 +270,11 @@ def create_app(settings=None, *, moderation_transport=None):
     async def send_chat(match_id: str, body: chat.Message, user=Depends(current_user)):
         ticket = await asyncio.to_thread(chat.reserve, db, match_id, user["id"])
         try:
-            await chat.moderate(app.state.ai, settings, body.text)
+            checked_by = await chat.moderate(app.state.ai, settings, body.text)
         except BaseException:
             await asyncio.to_thread(chat.release, db, ticket)
             raise
-        return await hub.chat(match_id, user, ticket, body.text)
+        return await hub.chat(match_id, user, ticket, body.text, checked_by)
 
     @app.post("/api/matches/{match_id}/ask")
     async def ask(match_id: str, body: insights.Question):

@@ -82,3 +82,20 @@ ChatGPT assisted with the bonus implementation, service configuration, test auto
 The private Render database was due to expire on 23 January. During a short read-only window the production service copied all nine application tables into its own empty Neon Free PostgreSQL 17 database in Singapore. Transactional row-count checks confirmed 2,190 balls, 1,098 insights, one match, one user, one VAPID configuration and zero rows in each remaining table. The startup check confirmed admin login at seq 2190. Moderation allowed the sports compliment and returned HTTP 422 for the threat. The simulator resumed on Neon. The normal runtime uses DATABASE_URL alone.
 
 For an operator repeating this migration, first deploy FREEZE_DB=1 with the existing DATABASE_URL and a dedicated empty NEON_DATABASE_URL. Wait for all writers to stop. Deploy FREEZE_DB=0 with COPY_FROZEN_DB=1. Confirm the target marker, counts, login, sequence and live writes before setting DATABASE_URL to the target, clearing NEON_DATABASE_URL and disabling COPY_FROZEN_DB. Never point back at a stale database after accepting new writes.
+
+## 26 Dec 2026 — upgrades from a second version
+
+A second version of the project was built and load-tested side by side with this one, both limited to a tenth of a CPU core, which is what Render's free plan gives. This version was kept, because its AI and bonus features were already checked live. The stronger parts of the other one were added:
+
+| Part | Before | After |
+|---|---|---|
+| 10 sign-ups at once, 50 fans watching | Live balls up to 2.2 s late, slowest sign-up 67 s | 0.1 s, slowest sign-up 3.5 s |
+| One request for the full history of 3,400 balls | Live balls up to 24 s late | 0.04 s |
+| 50 fans who all start from ball 0 | Not caught up after 45 s | 16 s |
+| Questions "Ask the match" can answer | 7 kinds | 27 kinds |
+| Chat when the AI quota is used up | Closed with a 503 | Open, checked by a word filter |
+| Server without visitors | Asleep after 15 minutes | Awake, with the match paused |
+
+Rejected: keeping only the last 1,000 balls. The brief asks for every ball after `seq`.
+
+Claude wrote these changes and tests. The new questions have not been checked with the live AI yet: `python -m tests.public_probe https://...` does that after the deployment.

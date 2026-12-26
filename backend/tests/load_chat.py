@@ -83,11 +83,13 @@ async def run(folder):
             assert all(json.loads(x)==ball for x in await asyncio.gather(*(ws.recv() for ws in clients)))
             elapsed = time.monotonic()-start
             assert elapsed < 1 and not stalled.done()
-            assert (await stalled).status_code == 503
+            late = (await stalled).raise_for_status().json()
+            assert late["checked_by"] == "filter"  # the AI never answered, so the word filter decided
+            assert all(json.loads(x)==late for x in await asyncio.gather(*(ws.recv() for ws in clients)))
             assert (await send(16,"threat fixture")).status_code == 422
-            assert (await api.get(path+"/chat")).json()["messages"] == []
+            assert (await api.get(path+"/chat")).json()["messages"] == [late]
             print("64 ball deliveries during stalled moderation, max ms",round(elapsed*1000,2),
-                  "timeout 503, blocked 422, no persisted messages")
+                  "stalled message shown after the timeout, threat blocked with 422")
 
             async def collect(ws):
                 return [json.loads(await ws.recv()) for _ in range(65)]
@@ -105,11 +107,11 @@ async def run(folder):
                 assert sorted(r.status_code for r in concurrent[i*7:i*7+7])==[200]*5+[429]*2
             assert len(calls)==67
             expected = sorted([r.json() for r in burst+concurrent if r.status_code==200],key=lambda m:m["id"])
-            assert [m["id"] for m in expected]==list(range(1,66))
+            assert [m["id"] for m in expected]==list(range(2,67))
             streams = await asyncio.gather(*readers)
             assert all(messages==expected for messages in streams)
-            assert (await api.get(path+"/chat?since=0&limit=100")).json()["messages"]==expected
-            assert (await api.get(path+"/chat?since=60")).json()["messages"]==expected[60:]
+            assert (await api.get(path+"/chat?since=1&limit=100")).json()["messages"]==expected
+            assert (await api.get(path+"/chat?since=61")).json()["messages"]==expected[60:]
             marker = (await send(15,"other room",other)).raise_for_status().json()
             assert json.loads(await isolated.recv())==marker
             end = (await send(16,"recovered")).raise_for_status().json()
