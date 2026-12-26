@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-A live cricket match centre that never stops: a ball every 2.5 seconds, a scorecard that is right to the ball, AI commentary, next-over predictions, moderated fan chat, and "Ask the match" by text or voice. Built for India AI Open 2026, Round 2, Full Stack Developer (Build).
+A live cricket match centre with a ball approximately every 2.5 seconds while the demo is active, a scorecard that is right to the ball, AI commentary, next-over predictions, moderated fan chat, and "Ask the match" by text or voice. Built by [Srivass Kumar](https://github.com/singhsrivass1) as a solo project for India AI Open 2026, Round 2, Full Stack Developer (Build).
 
 **Live:** https://krikbuzz-live-nfux.onrender.com · **API docs:** [/docs](https://krikbuzz-live-nfux.onrender.com/docs) · **How it works:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Test runs:** [GitHub Actions](https://github.com/singhsrivass1/krikbuzz-live/actions)
 
@@ -69,7 +69,7 @@ From the `backend` folder:
 | `python -m tests.public_probe https://...` | The live site: 64 fans, reconnects, the full history, real AI commentary and answers |
 | `python -m tests.try_ai` | The real AI: which of its lines pass the check, which statistics it picks, what it blocks. Needs your own `GROQ_API_KEY` |
 
-GitHub Actions runs all of them on every push: on Linux with Postgres and Redis, on Windows, and in the engines of Chrome and Safari. The live site is checked when a commit message contains `[public-check]`. The load tests write test data, so never point `TEST_POSTGRES_URL` at a real database.
+GitHub Actions runs the first five rows on every push: on Linux with Postgres and Redis, the unit tests on Windows, and the browser tests in the engines of Chrome and Safari. The live site is checked when a commit message contains `[public-check]`. The load tests write test data, so never point `TEST_POSTGRES_URL` at a real database.
 
 ## API
 
@@ -109,19 +109,20 @@ All AI calls go to Groq's free plan ([ai.py](backend/app/ai.py)). The rule every
 
 The free plan gives every model 10 calls a minute and 100 a day. When a model has none left, or is slow, a fan's question or message goes to the next one. Easy questions, repeated questions and the commentary of a ball need no call at all.
 
-## AI usage log
+## Development and AI usage log
 
-AI tools wrote most of this code. The rules allow any AI tool, so here is what was used and how it was checked.
+Krikbuzz Live is my solo engineering project. I own the codebase, technical decisions, feature priorities, integration and release process. I developed it using ChatGPT and Claude extensively for AI-assisted code generation, debugging, tests and documentation. The table records both my responsibilities and the tools used during implementation.
 
-| Date | Tool | What it did | How it was checked |
+| Date | Contributor / tool | Work | How it was checked |
 |---|---|---|---|
-| 21 Dec | ChatGPT | Reading the brief, API with accounts, simulator, WebSocket with ordered replay, predictions | Unit tests, Postgres in CI, 64 to 100 clients on real sockets |
-| 22 Dec | ChatGPT | Chat with moderation, commentary, first "Ask the match", mobile page | Tests with a simulated AI that fails in 14 ways, two browser engines |
-| 23–24 Dec | ChatGPT | Render deployment, Postgres, limits for the free AI plan | 64 clients against the live site |
-| 26 Dec | ChatGPT | Wicket alerts, offline scorecard, voice, saved summaries, Redis, move to Neon | Two servers in CI, live checks in a mobile browser |
-| 26 Dec | Claude | Load tests at a tenth of a CPU core, which is what the free server has. Faster sign-ups, full history from memory, 27 kinds of questions, chat that stays open without AI, a server that stays awake, test logins, these documents | The same load tests before and after ([results](ARCHITECTURE.md#what-broke-and-what-changed)), new unit tests, all CI checks |
-| 26 Dec | Claude | The new design. Livelier commentary that is part of every ball, better innings highlights, fewer AI calls, page files from memory | A full visit in the engines of Chrome and Safari, automatic accessibility checks in 24 combinations of screen, theme and section, Lighthouse, 25 kinds of wrong AI lines as unit tests |
-| 26 Dec | Claude | A second round on the AI: commentary that sounds natural, milestones, 42 statistics instead of 27, three models that stand in for each other | Tests with the real models ([results](PROGRESS.md#26-dec-2026--the-ai-second-round)), more than 350 typical questions and 27 kinds of wrong or clumsy lines as unit tests |
+| 21–26 Dec | Srivass Kumar (project owner) | Defined feature priorities from the competition brief, including real-time scores, complete replay, AI features and all three bonuses. Directed the project through implementation and recovery. | Checked the scope against M1–M7, G1–G2 and the bonus requirements |
+| 23–26 Dec | Srivass Kumar (project owner) | Directed the free hosting and deployment workflow, approved the Neon migration and preserved the existing live link. | Confirmed the deployment plan stayed free and checked release results |
+| 26 Dec | Srivass Kumar (project owner) | Selected the live-tested codebase, prioritized faster authentication and full-history replay, chose the stronger AI features, and rejected the proposal to retain only the latest 1,000 balls. | Compared the reported load-test results and retained the required replay contract |
+| 26 Dec | Srivass Kumar (project owner) | Managed integration into the repository, merged five improvement PRs and manually deployed the releases. | Green CI checks and the reports from the public site tests |
+| 21–24 Dec | ChatGPT | AI-assisted implementation of the original match engine, API, accounts, real-time replay, predictions, chat, AI features, mobile interface and deployment. | Unit and contract tests, PostgreSQL checks, WebSocket load tests and browser tests |
+| 26 Dec | ChatGPT | AI-assisted development of offline PWA, wicket notifications, voice, innings summaries and Redis, plus database migration and live verification. | Two-server integration, live mobile checks and verified AI summaries |
+| 26 Dec | Claude | AI-assisted performance analysis and improvements, including Argon2id, memory-backed history, 42-statistic Q&A, redesigned UI, expanded commentary and moderation fallback. | Before-and-after load tests, 98 unit tests, real-model tests, Lighthouse and Chromium/WebKit checks |
+| 26 Dec | Claude | AI-assisted final debugging, browser background handling, API documentation and release checks. | Final 64-client live tests, reconnect checks and mobile browser testing |
 
 Where AI output was rejected or replaced:
 
