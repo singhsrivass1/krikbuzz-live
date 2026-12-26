@@ -3,7 +3,6 @@
 It starts its own server with a fake AI, so no key and no internet are needed.
 Run it with webkit as well, which is Safari's engine.
 """
-import json
 import socket
 import sys
 import tempfile
@@ -15,7 +14,6 @@ import httpx
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
-from app.commentary import Commentary
 from app.config import Settings
 from app.main import create_app
 from app.store import append_ball, seed_demo
@@ -255,10 +253,9 @@ if __name__ == "__main__":
         sock.bind(("127.0.0.1", 0))
         app = create_app(Settings(sqlite_path=f"{folder}/test.db", simulator_enabled=False, groq_key="fixture",
                                   admin_email=ADMIN["email"], admin_password=ADMIN["password"]),
-                         moderation_transport=httpx.MockTransport(FakeAI(ai_reply)))
+                         ai_transport=httpx.MockTransport(FakeAI(ai_reply)))
         app.state.db.initialize()
         seed_demo(app.state.db)
-        Commentary(app.state.db).save("one", ["{batter} takes a quick single off {bowler}, smart running."])  # as if the AI wrote it earlier
         for runs in [6, 4, 0, 2, 0, 0] * 2:
             append_ball(app.state.db, delivery={"bat_runs": runs})
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))

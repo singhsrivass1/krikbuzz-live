@@ -24,8 +24,6 @@ async def run(folder):
     calls = []
 
     async def classify(request):
-        if "cricket editor" in json.loads(request.content)["messages"][0]["content"]:
-            return httpx.Response(503)
         text = json.loads(json.loads(request.content)["messages"][-1]["content"])["text"]
         calls.append(text)
         if text == "stall":
@@ -36,7 +34,7 @@ async def run(folder):
 
     settings = Settings(sqlite_path=folder+"/chat.sqlite3", simulator_enabled=False,
                         database_url=os.getenv("TEST_POSTGRES_URL",""), groq_key="fixture")
-    app = create_app(settings, moderation_transport=httpx.MockTransport(classify))
+    app = create_app(settings, ai_transport=httpx.MockTransport(classify))
     db = app.state.db
     db.initialize()
     room = uuid4().hex
@@ -84,7 +82,8 @@ async def run(folder):
             elapsed = time.monotonic()-start
             assert elapsed < 1 and not stalled.done()
             late = (await stalled).raise_for_status().json()
-            assert late["checked_by"] == "filter"  # the AI never answered, so the word filter decided
+            assert late["checked_by"] == "filter"  # no model answered, so the word filter decided
+            app.state.ai.resting.clear()  # as if a minute had passed
             assert all(json.loads(x)==late for x in await asyncio.gather(*(ws.recv() for ws in clients)))
             assert (await send(16,"threat fixture")).status_code == 422
             assert (await api.get(path+"/chat")).json()["messages"] == [late]
@@ -98,14 +97,14 @@ async def run(folder):
             start = time.monotonic()
             burst = await asyncio.gather(*(send(0,f"burst {n}") for n in range(64)))
             assert sorted(r.status_code for r in burst)==[200]*5+[429]*59
-            assert len(calls)==7
+            assert len(calls)==9  # 3 models for the stalled message, 1 for the threat, 5 now
             assert (await send(0,"cross-room",other)).status_code==429
             print("64 requests by one fan, 5 allowed, 59 limited, 5 provider calls")
             concurrent = await asyncio.gather(*(send(i,f"fan {i} message {n}")
                                                 for i in range(1,13) for n in range(7)))
             for i in range(12):
                 assert sorted(r.status_code for r in concurrent[i*7:i*7+7])==[200]*5+[429]*2
-            assert len(calls)==67
+            assert len(calls)==69
             expected = sorted([r.json() for r in burst+concurrent if r.status_code==200],key=lambda m:m["id"])
             assert [m["id"] for m in expected]==list(range(2,67))
             streams = await asyncio.gather(*readers)

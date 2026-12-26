@@ -23,6 +23,7 @@ async def check_history(get, path):
 async def check_questions(api, path):
     """Rules answer easy questions, the real AI understands the others, and nobody answers what the data doesn't say."""
     for question,expected,source in (("What is the score?"," are ","rules"),("Arjun Rao ne kitne run banaye?","Arjun Rao","rules"),
+                                     ("Which bowler has been the most expensive?","bowle","rules"),
                                      ("Dev Shah ki batting kaisi rahi?","Dev Shah","groq"),
                                      ("How many runs did Virat Kohli make?",None,"refusal"),("Who will win the match?",None,"refusal")):
         result = (await api.post(path+"/ask",json={"question":question})).raise_for_status().json()

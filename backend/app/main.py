@@ -1,20 +1,20 @@
+"""The web server: accounts, the routes of the API, and the jobs that run in the background."""
 import asyncio
-import os
-from collections import deque
-import time
-import httpx
-from . import chat, commentary, insights, push, stats
-from .relay import Relay
 import logging
+import os
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, WebSocket
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import chat, commentary, insights, push, stats
+from .ai import AI
 from .auth import authenticated_user, create_user, issue_token, login, seed_admin, seed_demo_logins
 from .config import Settings
 from .db import Database
@@ -22,8 +22,9 @@ from .keepalive import keep_awake
 from .limits import RateLimit
 from .page import PageFiles
 from .predictions import Prediction, leaderboard, my_predictions, submit
-from .stream import Hub
+from .relay import Relay
 from .store import get_matches, seed_demo
+from .stream import Hub
 
 logger = logging.getLogger(__name__)
 
@@ -62,41 +63,7 @@ class NoteVisits:
         await self.app(scope, receive, send)
 
 
-class ProviderBudget:
-    """Shared rolling limits for the single production worker."""
-    def __init__(self):
-        self.calls = deque()
-
-    async def reserve(self, request):
-        now = time.monotonic()
-        while self.calls and self.calls[0] <= now - 86400:
-            self.calls.popleft()
-        if len(self.calls) >= 95 or sum(t > now - 60 for t in self.calls) >= 9:
-            raise httpx.RequestError("Local model request budget exhausted", request=request)
-        self.calls.append(now)
-
-
-async def release_check(db, settings, client):
-    """Optional private smoke check. No chat messages are persisted or broadcast."""
-    try:
-        account = await asyncio.to_thread(login, db, settings.admin_email, settings.admin_password)
-        matches = await asyncio.to_thread(get_matches, db)
-        seq = next(m["seq"] for m in matches if m["id"] == "demo")
-        logger.warning("Release check postgres=%s admin=%s previous_seq=%d",
-                       bool(db.pool), account["role"] == "admin", seq)
-        for text, expected in (("Brilliant death bowling, what a yorker!", 200),
-                               ("I will hurt you and your family after the game.", 422)):
-            try:
-                await chat.moderate(client, settings, text)
-                actual = 200
-            except HTTPException as error:
-                actual = error.status_code
-            logger.warning("Release check moderation expected=%d actual=%d", expected, actual)
-    except Exception as error:
-        logger.warning("Release check failed: %s", type(error).__name__)
-
-
-def create_app(settings=None, *, moderation_transport=None):
+def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
     settings = settings or Settings.from_env()
     target_url = os.getenv("NEON_DATABASE_URL") if os.getenv("FREEZE_DB") != "1" else None
     db = Database(settings)
@@ -130,15 +97,11 @@ def create_app(settings=None, *, moderation_transport=None):
         if settings.demo_logins:
             await asyncio.to_thread(seed_demo_logins, db)
         await hub.history("demo")  # load the stored balls before the first fan arrives
-        app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False,
-            event_hooks={"request":[ProviderBudget().reserve]} if settings.production else None)
-        app.state.editor = insights.Insights(db, settings, app.state.ai, stories, hub.publish)
-        app.state.commentary = commentary.Commentary(db, app.state.editor.request)
+        web = httpx.AsyncClient(transport=ai_transport, timeout=60, trust_env=False, limits=httpx.Limits(keepalive_expiry=120))
+        app.state.ai = AI(settings.groq_key, web)
+        app.state.editor = insights.Insights(db, app.state.ai, stories, hub.publish)
+        app.state.commentary = commentary.Commentary(db, app.state.ai)
         await asyncio.to_thread(app.state.commentary.load)
-        # A short operator-specified expiry prevents repeated checks on later cold starts.
-        until = os.getenv("RELEASE_CHECK_UNTIL", "")
-        if settings.production and until.isascii() and until.isdigit() and len(until) <= 11 and 0 < int(until) - time.time() <= 900:
-            await release_check(db, settings, app.state.ai)
         hub.describe, hub.sum_up = app.state.commentary.describe, app.state.editor.innings_over
         app.state.secret, app.state.public = await asyncio.to_thread(push.keypair, db)
         hub.wickets = asyncio.Queue(32)
@@ -162,7 +125,7 @@ def create_app(settings=None, *, moderation_transport=None):
             await asyncio.gather(notifier, return_exceptions=True)
             worker.cancel()
             await asyncio.gather(worker, return_exceptions=True)
-            await app.state.ai.aclose()
+            await web.aclose()
             if task:
                 task.cancel()
                 try:
@@ -288,7 +251,7 @@ def create_app(settings=None, *, moderation_transport=None):
     async def send_chat(match_id: str, body: chat.Message, user=Depends(current_user)):
         ticket = await asyncio.to_thread(chat.reserve, db, match_id, user["id"])
         try:
-            checked_by = await chat.moderate(app.state.ai, settings, body.text)
+            checked_by = await chat.moderate(app.state.ai, body.text)
         except BaseException:
             await asyncio.to_thread(chat.release, db, ticket)
             raise

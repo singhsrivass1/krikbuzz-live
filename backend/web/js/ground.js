@@ -9,9 +9,9 @@ const BATTER = { x: 200, y: 228 };
 
 // Degrees clockwise from straight back over the bowler's head.
 const ANGLES = {
-  "the bowler": 2, "long-off": 20, "mid-off": 26, "extra cover": 48, "deep cover": 62, cover: 66, point: 94,
+  "long-off": 20, "mid-off": 26, "extra cover": 48, "deep cover": 62, cover: 66, point: 94,
   "third man": 150, "fine leg": 208, "deep square leg": 258, "square leg": 266, "deep mid-wicket": 300,
-  "mid-wicket": 306, "long-on": 340,
+  "mid-wicket": 306, "mid-on": 334, "long-on": 340,
 };
 const REACH = { 0: 0.3, 1: 0.62, 2: 0.8, 3: 0.9, 4: 1, 6: 1.12 }; // share of the way to the rope
 

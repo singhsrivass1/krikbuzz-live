@@ -15,8 +15,9 @@ class FakeAI:
         self.reply, self.calls = {} if reply is None else reply, []
 
     def __call__(self, request):
-        system, user = (message["content"] for message in json.loads(request.content)["messages"])
-        self.calls.append({"system": system, "facts": json.loads(user)})
+        body = json.loads(request.content)
+        system, user = (message["content"] for message in body["messages"])
+        self.calls.append({"model": body["model"], "system": system, "facts": json.loads(user)})
         reply = self.reply(system, json.loads(user)) if callable(self.reply) else self.reply
         if isinstance(reply, Exception):
             raise reply

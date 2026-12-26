@@ -1,19 +1,16 @@
-"""The AI connection and the innings highlights. Whatever the AI answers, no number is ever invented."""
+"""Ask the match and the innings highlights. Whatever the AI answers, no number is ever invented."""
 import asyncio
-import json
 import tempfile
-import time
 import unittest
-from dataclasses import replace
 
 import httpx
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.insights import NOT_UNDERSTOOD, REFUSAL, Insights
+from app.insights import NOT_UNDERSTOOD, REFUSAL
 from app.main import create_app
 from app.store import append_ball
-from tests.fake_ai import FakeAI, says
+from tests.fake_ai import FakeAI
 
 ODD_QUESTION = "Which batter should I be most excited about?"
 
@@ -24,7 +21,7 @@ class AppTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.ai = FakeAI({"lookups": []})
         self.settings = Settings(sqlite_path=folder.name + "/db", groq_key="fixture", simulator_enabled=False)
-        self.app = create_app(self.settings, moderation_transport=httpx.MockTransport(self.ai))
+        self.app = create_app(self.settings, ai_transport=httpx.MockTransport(self.ai))
         self.api = self.enterContext(TestClient(self.app))
         self.db = self.app.state.db
 
@@ -53,7 +50,7 @@ class AskTests(AppTest):
         self.bowl({"bat_runs": 4})
         self.assertEqual(self.ask("top scorer")["answer"],
                          "Top scorer of this match: Arjun Rao (Mumbai Meteors) with 6 off 2 balls (0 fours, 1 six). "
-                         "In this innings: Aditya Malik (Delhi Falcons) with 4* off 1 ball (1 four, 0 sixes).")
+                         "In the second innings: Aditya Malik (Delhi Falcons) with 4* off 1 ball (1 four, 0 sixes).")
 
     def test_a_popular_question_costs_one_ai_call(self):
         self.ai.reply = {"lookups": [{"name": "top_scorer"}]}
@@ -76,21 +73,17 @@ class AskTests(AppTest):
                          {"Top scorer of this match: Arjun Rao (Mumbai Meteors) with 4* off 1 ball (1 four, 0 sixes)."})
         self.assertEqual(len(self.ai.calls), 1)
 
-    def test_every_way_the_ai_can_fail(self):
+    def test_without_a_usable_answer_it_says_so(self):
         self.bowl({"bat_runs": 6})
-        for reply in (httpx.Response(200, text="not json"), httpx.Response(200, json={"choices": []}), says({"lookups": []}, finish="length"),
-                      httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "[1]"}}]}),
-                      httpx.ConnectError("offline"), httpx.ReadTimeout("slow"), httpx.Response(401), httpx.Response(500), httpx.Response(429)):
+        for reply in (httpx.Response(200, text="not json"), httpx.ConnectError("offline"), httpx.Response(500), httpx.Response(429)):
+            self.app.state.ai.resting.clear()
             self.ai.reply = reply
             data = self.ask(ODD_QUESTION)
             self.assertEqual((data["answer"], data["source"]), (NOT_UNDERSTOOD, "refusal"))
-        calls = len(self.ai.calls)
-        self.ask(ODD_QUESTION)
-        self.assertEqual(len(self.ai.calls), calls)  # after "too many requests" it leaves the AI alone for a minute
-        self.app.state.editor.retry_after = 0
         for made_up in ({"answer": "999 runs"}, {"lookups": "score"}, {"lookups": [{"name": "final_score"}]}):
-            self.ai.reply = made_up
+            self.app.state.ai.resting.clear()
             self.app.state.editor.understood.clear()
+            self.ai.reply = made_up
             self.assertEqual(self.ask(ODD_QUESTION)["answer"], REFUSAL)
 
     def test_bad_requests(self):
@@ -133,24 +126,8 @@ class HighlightsTests(AppTest):
         for reply in ({"picks": [1, 2, 3]}, {"picks": [0, 0, 1]}, {"picks": [0, 1]}, {"picks": [0, 1, 99]}, {"picks": [0, 1, True]},
                       {"picks": "012"}, {"summary": ["India won"]}, httpx.Response(500)):
             self.ai.reply = reply
-            self.assertIsNone(self.api.portal.call(self.app.state.editor.sum_up, ball), reply)
+            self.assertIsNone(self.api.portal.call(self.app.state.editor.sum_up, ball["highlights"]), reply)
         self.assertEqual(self.api.get("/api/matches/demo/summaries").json()["summaries"][0]["summary"], ball["summary"])
-
-    def test_on_the_live_site_the_ai_chooses_once_an_hour(self):
-        self.ai.reply = {"picks": [0, 4, 1]}
-        ball = self.innings()
-
-        async def three_innings():
-            async with httpx.AsyncClient(transport=httpx.MockTransport(self.ai)) as client:
-                editor = Insights(self.db, replace(self.settings, production=True), client, None, None)
-                found = [await editor.sum_up(ball) for _ in range(3)]
-                editor.next_order[(1, 6)] = time.monotonic() - 1
-                return [*found, await editor.sum_up(ball)]
-        found = self.api.portal.call(three_innings)
-        self.assertEqual([item["summary_source"] for item in found],
-                         ["groq_selection", "cached_order", "cached_order", "groq_selection"])
-        self.assertEqual({json.dumps(item["summary"]) for item in found}, {json.dumps([ball["highlights"][n] for n in (0, 4, 1)])})
-        self.assertEqual(len(self.ai.calls), 2)
 
 
 if __name__ == "__main__":

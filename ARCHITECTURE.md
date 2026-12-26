@@ -68,7 +68,7 @@ One request, `/scorecard`, brings everything that is needed to draw the page: bo
 | `balls` | `match_id, seq` | The exact message fans received |
 | `predictions` | `match_id, cycle, innings, over, user_id` | Bucket and points. The key is what makes a second prediction impossible |
 | `insights` | `match_id, seq` | The highlights the AI picked, for the last ball of an innings. The ball itself never changes |
-| `phrases` | `kind, line` | Commentary patterns by the AI that passed the check |
+| `phrases` | `kind, line` | Commentary patterns the AI wrote while the app was running, and that passed the check |
 | `chat_messages`, `chat_slots` | `match_id, id` | Approved messages, and the slots behind the 5-per-10-seconds limit |
 | `push_config`, `push_devices` | `id` | The key that signs wicket alerts, and up to four devices per fan |
 
@@ -82,16 +82,24 @@ A prediction and a ball both need the match row's lock, so one always comes comp
 
 The rule is the same everywhere: **the AI chooses words or picks an option. Code supplies every name and number.**
 
-- **Commentary.** In the background the AI writes patterns such as `{batter} launches {bowler} over {zone} for six!`, one kind of ball at a time. It is told only the kind of ball, never a name or a score. `commentary.fits` accepts a pattern when it says the right result, has both names once, and every other word is on a list of about 200 harmless words. "Fifty", "yorker" and "again" are not on it, because the ball data doesn't prove them. When a ball is bowled, code takes the next pattern for that kind of ball and fills in the names and the place. That needs no AI call, so the line is part of the ball from the start and can't be late.
-- **Ask the match.** `questions.py` finds which of 27 lookups fit the question: by rules when every word is known, otherwise by asking the AI. The AI sees the question, the list of lookups and the players' names, never the score. It answers with names of lookups, and `clean` drops every name, player or over that doesn't exist. `stats.py` then works out the answer from stored balls. No matching lookup means a refusal. The worst a hostile question can do is get a true answer to a different question.
+- **Commentary.** In the background the AI comments on made-up example balls, such as "Ved Singh to Dev Shah, SIX, long-on". Code turns the names and the place in its line into blanks: `{batter} sends {bowler} sailing over {place}!` When a real ball is bowled, code takes the next pattern for that kind of ball and fills the blanks. That needs no AI call, so the line is part of the ball from the start and can't be late.
+  The danger is a word that claims something the ball data doesn't say, such as "fifty", "yorker" or "again". So `lines.json` holds the best 172 patterns the AI wrote while the app was built, and `commentary.fits` only accepts a new one when it uses the words of these, with the same words next to the names. Milestones ("That's 50 for Shah, off 31 balls!") are added by code, from the ball's own scoreboard.
+- **Ask the match.** `questions.py` finds which of 41 lookups fit the question: by rules when every word is known, otherwise by asking the AI. The AI sees the question, the list of lookups and the names of the players and teams, never the score. It answers with names of lookups, and `clean` drops every name, player or over that doesn't exist. `stats.py` then works out the answer from stored balls. No matching lookup means a refusal, and typical questions that no ball can answer, such as "Who will win?", are refused by a rule. The worst a hostile question can do is get a true answer to a different question.
 - **Summary.** Code works out up to eight facts about the innings, such as the best bowler, the biggest over and the powerplay. The AI picks three by number, and the score must be one of them.
 - **Moderation.** The AI answers block or allow, nothing else. The message is passed as data, with an instruction to ignore commands inside it.
 
 ## Living with the free AI plan
 
-`ProviderBudget` allows 9 calls a minute and 95 a day, just below Groq's limits. A busy minute can use that up, so every job has a version without AI. Most important is chat: every message first passes a word filter that also catches "f.u.c.k", "1d10t" and common Hindi abuse. When the AI doesn't answer within four seconds, that filter decides, and the message carries `"checked_by": "filter"`. Messages the AI approved before cost no new call.
+Groq's free plan gives each model 10 calls a minute and 100 a day, but a ball is bowled every 2.5 seconds. One call per ball would use up a model's day in four minutes. So the AI works ahead, and four things keep the number of calls low:
 
-Three things keep the number of calls low. Rules answer the easy questions. A question the AI has understood once is remembered, and answered with the newest numbers. Commentary patterns are saved, and when there are 30 for every kind of ball, the AI is not asked for more.
+- Commentary needs one call every 30 minutes, and none once there are 60 patterns for every kind of ball.
+- Rules answer the easy questions. More than 350 typical ones, in English and Hinglish, are a unit test.
+- A question the AI has understood once is remembered, and answered with the newest numbers. When many fans ask the same at the same moment, they share one call.
+- Chat messages the AI has approved before cost no new call.
+
+`ai.py` uses three models, and each has a main job: `gpt-oss-120b` helps fans who wait, `gpt-oss-20b` picks highlights, and `qwen3.8-27b` writes commentary. When a model has no calls left, Groq says for how many seconds, and `ask()` leaves it alone that long and tries the next one. A model that is too slow is left alone for a minute.
+
+When none of them answers, every job has a version without AI. Most important is chat: every message first passes a word filter that also catches "f.u.c.k", "1d10t" and common Hindi abuse. Then that filter decides alone, and the message carries `"checked_by": "filter"`.
 
 ## Accounts
 
@@ -140,6 +148,7 @@ The same tests before and after, with the server limited to a tenth of a CPU cor
 - **SQL in threads, not an async driver.** The code is easier to read and test. There is only one small transaction per ball, so it is fast enough.
 - **The full history is kept.** The brief asks for every ball after `seq`. A ball takes 1.4 KB in Postgres, so a match that ran day and night would add 50 MB a day. The pause keeps that small.
 - **Chat stays open without AI.** A cleverly worded insult could get through while no AI answers. Closing the chat for every fan would be worse.
-- **The AI doesn't see the match situation.** It can't write "what a moment to hit a six". In return, a line is never wrong and never late.
+- **The AI doesn't see the match situation.** It can't write "what a moment to hit a six". In return, a line is never wrong and never late, and code adds the milestones.
+- **The commentary check is strict.** Only about one in three good new lines passes it. A dull repeat is better than a clumsy or untrue line, and the picked lines already give enough variety for a whole match.
 - **Sign-in tokens live in the browser's local storage,** so a fan stays signed in. A foreign script could read them there. So the page's security policy only lets our own scripts run, and text from fans is never inserted as HTML.
 - **One free server.** Everything a fan needs is in one process, which is simple and fast. Growing means more processes and Redis, which is built and tested.

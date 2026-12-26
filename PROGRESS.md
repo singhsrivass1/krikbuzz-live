@@ -123,4 +123,43 @@ How it was checked, before the deployment:
 - Automatic accessibility checks (axe) in 24 combinations of screen, theme and section: no violations. Lighthouse on a simulated phone: performance 96, accessibility 100, best practices 100, SEO 100.
 - The new version started on a database filled by the old one, in the middle of an innings. No ball was missing and old accounts still worked.
 
-Claude wrote these changes and tests. What the real AI writes with the new instructions can only be seen on the live site: `python -m tests.public_probe https://...` shows it after the deployment.
+Claude wrote these changes and tests.
+
+### Checked on the live site
+
+After the deployment the new page, the scorecard (160 to 190 ms) and 5,580 balls without a gap (0.6 s) were fine. The real AI was not:
+
+- Its lines were clumsy: "Dot ball, Ved Singh gives Dev Shah nothing over", "couple runs reach".
+- The old version had used up the model's 100 free calls of the day. Until the evening every question that needed the AI got "I couldn't work out that question just now".
+- "Which bowler has been the most expensive?" was answered with the bowler of the moment, by a rule.
+
+## 26 Dec 2026 — the AI, second round
+
+This time the prompts were tried with the real models before the deployment, in a temporary GitHub job with the key as a repository secret.
+
+| Tried | Result |
+|---|---|
+| Patterns with blanks, only from a list of allowed words (`gpt-oss-20b`) | Clumsy, see above |
+| Patterns with blanks, free choice of words (`gpt-oss-120b`) | Copies the instructions ("no run comes from this ball") and invents "run out" |
+| Comments on example balls, one kind at a time (`gpt-oss-120b`, `qwen3.8-27b`) | Better, but with "drives" and "leg stump", which the data doesn't know |
+| New lines in the style of good ones (`gpt-oss-120b`) | Telegram style ("Fresh run, ...") |
+| Comments on a mixed list of example balls, with a little thinking time (`qwen3.8-27b`) | Natural: "Aditya Malik takes on Yash Patel, and that is huge! Over long-on for six." |
+| An AI as the editor that throws out clumsy lines | Not reliable: it kept 16 of 30, among them clumsy ones, and lost good ones |
+
+| Part | Before | After |
+|---|---|---|
+| Commentary | Clumsy AI lines, or two to three standard ones per kind of ball | 172 natural AI lines come with the code, and new ones may only use the same words |
+| Milestones | None | "That's 50 for Shah, off 31 balls!", the batter's score at a wicket, the last over of a chase, the result |
+| Free AI calls a day | 100, one model | 300, three models that stand in for each other |
+| "Ask the match" | 27 statistics | 41, and typical questions that no ball can answer are refused without the AI |
+| Typical questions with the right statistic, by rules alone | Not tested as a whole | More than 350, as a unit test |
+
+Then the app's own code was tried with the real models:
+
+- `gpt-oss-120b`, which now helps fans first, picked fitting statistics for 14 of 16 tricky questions in English and Hinglish. `qwen3.8-27b`, the last stand-in, did so for 15. Both judged 10 of 10 chat messages correctly, in 0.1 to 0.6 seconds.
+- Two writing calls brought five new lines, such as "Samir Das gets the wicket! Aryan Sethi is caught at point." The check refused 19, among them "Aryan Sethi sixes Ishaan Roy" and "Yash Patel oversteps yet again".
+- `gpt-oss-20b` picked highlights in 0.1 seconds. When it had no calls left, the standard three stayed.
+
+Other checks: 95 unit tests, the load tests, a fan's whole visit in Chrome's engine, no accessibility violations in 24 combinations, and all 37 checks of a separate black-box script that goes through the brief, on a database filled by the version before.
+
+Claude wrote these changes and tests.

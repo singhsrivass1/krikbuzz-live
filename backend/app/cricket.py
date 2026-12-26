@@ -11,7 +11,7 @@ LOOKS = {"Mumbai Meteors": {"short": "MUM", "colour": "#D2381C"}, "Delhi Falcons
 OVERS = 20
 # Where the simulator lets the ball go, by the runs it brings. The page draws it on the ground.
 ZONES = {
-    0: ["mid-off", "the bowler", "point", "cover"],
+    0: ["mid-off", "mid-on", "point", "cover"],
     1: ["square leg", "long-on", "fine leg", "third man", "long-off"],
     2: ["deep mid-wicket", "deep cover", "third man", "deep square leg"],
     3: ["extra cover", "deep mid-wicket"],
