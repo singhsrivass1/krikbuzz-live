@@ -43,13 +43,13 @@ def submit(db, match, user, body):
         target = window(json.loads(row["state"]))
         if (body.innings != target["innings"] or body.over != target["over"]
                 or body.cycle not in (None, target["cycle"])):
-            raise HTTPException(409, "Prediction window closed or not yet open")
+            raise HTTPException(409, "This over has started or is not open yet. Predict the next one.")
         result = conn.execute(
             """INSERT INTO predictions(match_id,cycle,innings,over_number,user_id,bucket,accepted_seq)
                VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
             (match, target["cycle"], body.innings, body.over, user, body.bucket, row["seq"]))
         if result.rowcount != 1:
-            raise HTTPException(409, "Already predicted this over")
+            raise HTTPException(409, "You have already predicted this over.")
         return {**target, "bucket": body.bucket, "accepted_seq": row["seq"]}
 
 

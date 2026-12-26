@@ -44,7 +44,7 @@ async function pick(bucket) {
     picks.set(keyOf(saved), saved);
     hint("");
   } catch (error) {
-    hint(error.status === 409 ? "That over just started, so its predictions are locked. Pick the next one." : error.message);
+    hint(error.message);
   } finally {
     busy = false;
     draw();

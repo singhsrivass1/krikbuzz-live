@@ -1,4 +1,5 @@
 """The AI connection and the innings highlights. Whatever the AI answers, no number is ever invented."""
+import asyncio
 import json
 import tempfile
 import time
@@ -63,6 +64,17 @@ class AskTests(AppTest):
         reply = self.ask(ODD_QUESTION)  # understood before, answered with the newest numbers
         self.assertIn("with 10* off 2 balls", reply["answer"])
         self.assertEqual((reply["source"], len(self.ai.calls)), ("groq", 1))
+
+    def test_a_crowd_with_the_same_question_shares_one_ai_call(self):
+        self.ai.reply = {"lookups": [{"name": "top_scorer"}]}
+        self.bowl({"bat_runs": 4})
+
+        async def crowd():
+            return await asyncio.gather(*(self.app.state.editor.ask("demo", ODD_QUESTION) for _ in range(50)))
+        replies = self.api.portal.call(crowd)
+        self.assertEqual({reply["answer"] for reply in replies},
+                         {"Top scorer of this match: Arjun Rao (Mumbai Meteors) with 4* off 1 ball (1 four, 0 sixes)."})
+        self.assertEqual(len(self.ai.calls), 1)
 
     def test_every_way_the_ai_can_fail(self):
         self.bowl({"bat_runs": 6})

@@ -73,7 +73,7 @@ async def moderate(client, settings, text):
         if blocked is None:
             return "filter"
     if blocked:
-        raise HTTPException(422, "Abusive message blocked")
+        raise HTTPException(422, "This message was blocked. Please keep the chat friendly.")
     approved[form] = True
     if len(approved) > 500:
         approved.popitem(last=False)
@@ -129,7 +129,7 @@ def reserve(db, match, uid):
                            (uid,)).fetchone()
         if row["n"] >= 5:
             wait = max(1, math.ceil((row["oldest"]+10000-now)/1000))
-            raise HTTPException(429, "Five messages per ten seconds", headers={"Retry-After": str(wait)})
+            raise HTTPException(429, "You can send five messages in ten seconds. Wait a moment.", headers={"Retry-After": str(wait)})
         conn.execute("INSERT INTO chat_slots(ticket,user_id,stamp) VALUES (?,?,?)", (ticket, uid, now))
     return ticket
 

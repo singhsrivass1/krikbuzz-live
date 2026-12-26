@@ -2,6 +2,7 @@
 
 import { api, read, save } from "./api.js";
 import { withAccount } from "./account.js";
+import { on } from "./match.js";
 import { $ } from "./dom.js";
 
 const KEY = "krikbuzz-alerts"; // this device's id on the server
@@ -10,7 +11,7 @@ const isOn = () => Boolean(read(KEY)) && Notification.permission === "granted";
 
 export function startAlerts() {
   if (!("serviceWorker" in navigator)) return hide();
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  on("connected", () => navigator.serviceWorker.register("/sw.js").catch(() => {})); // after loading, so it doesn't slow that down
   if (!("PushManager" in window) || !("Notification" in window)) {
     // iPhones only allow alerts for pages on the Home Screen.
     if (/iphone|ipad/i.test(navigator.userAgent)) {

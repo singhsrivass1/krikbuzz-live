@@ -10,6 +10,7 @@
    No AI call is needed at that moment, so the line is part of the ball from the start.
 """
 import asyncio
+import logging
 import random
 import re
 from collections import deque
@@ -161,7 +162,8 @@ class Commentary:
             "words": " ".join([JOINING, BATTING, BOWLING, EITHER, QUALITY, THINGS, also]).split(),
         }, seconds=15, max_completion_tokens=1500)
         lines = answer.get("lines") if isinstance(answer, dict) else None
-        fresh = {line for line in lines if fits(line, kind)} - set(self.written[kind]) if isinstance(lines, list) else set()
+        lines = [str(line).replace("\u2019", "'") for line in lines] if isinstance(lines, list) else []
+        fresh = {line for line in lines if fits(line, kind)} - set(self.written[kind])
         if fresh:
             await asyncio.to_thread(self.save, kind, fresh)
             self.written[kind].extend(fresh)
@@ -178,5 +180,10 @@ class Commentary:
         for enough, wait in ((ENOUGH, SOON), (FULL, LATER)):
             while short := [kind for kind in KINDS if len(self.written[kind]) < enough]:
                 for kind in short:
-                    misses = 0 if await self.write_more(kind) else misses + 1
+                    try:
+                        found = await self.write_more(kind)
+                    except Exception:
+                        logging.exception("New commentary lines could not be saved")
+                        found = 0
+                    misses = 0 if found else misses + 1
                     await asyncio.sleep(PAUSE if misses >= 3 else wait)

@@ -216,7 +216,7 @@ def create_app(settings=None, *, moderation_transport=None):
     @app.post("/api/auth/signup")
     def signup(body: SignupBody):
         if chat.is_abusive(body.name):  # names are shown in the chat and on the leaderboard
-            raise HTTPException(422, "Please choose another name")
+            raise HTTPException(422, "Please choose another name.")
         user = create_user(db, body.email, body.password, body.name)
         return {"token": issue_token(user, settings.jwt_secret), "user": user}
 

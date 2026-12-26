@@ -32,17 +32,17 @@ class Insights:
         self.db, self.settings, self.client, self.stories, self.publish = db, settings, client, stories, publish
         self.retry_after = 0
         self.slots = asyncio.Semaphore(4)
-        self.understood = {}   # question -> the statistics that answer it, so a popular question costs one AI call
+        self.understood = {}   # question -> a task that finds the statistics for it, so a popular question costs one AI call
         self.innings = asyncio.Queue(32)
         self.order = {}        # kind of innings -> the highlights the AI picked last
         self.next_order = {}
 
     async def request(self, instruction, facts, seconds=3, **options):
         """One AI call. Returns the JSON object it answered with, or None: every feature has a plan B."""
-        if not self.settings.groq_key or time.monotonic() < self.retry_after or self.slots.locked():
+        if not self.settings.groq_key or time.monotonic() < self.retry_after:
             return None
         try:
-            async with self.slots, asyncio.timeout(seconds):
+            async with asyncio.timeout(seconds), self.slots:
                 r = await self.client.post("https://api.groq.com/openai/v1/chat/completions", timeout=seconds,
                     headers={"Authorization": "Bearer " + self.settings.groq_key},
                     json={"model": self.settings.insight_model,
@@ -78,17 +78,22 @@ class Insights:
                 "lookups": [choice["name"] for choice in lookups]}
 
     async def understand(self, question, story):
-        """The AI picks the statistics that answer a question. It sees the question, but never the score."""
+        """The statistics that answer a question, or None while there is no AI."""
         key = " ".join(question.lower().split())
         if key not in self.understood:
-            reply = await self.request(questions.PICK, {"lookups": questions.catalogue(), "players": story.players(),
-                                                        "question": question}, temperature=0)
-            if reply is None:
-                return None
             if len(self.understood) >= 1000:
                 self.understood.clear()
-            self.understood[key] = questions.clean(reply.get("lookups"), story)
-        return self.understood[key]
+            self.understood[key] = asyncio.create_task(self.pick_lookups(question, story))
+        found = await asyncio.shield(self.understood[key])  # everyone who asks this now waits for the same call
+        if found is None:
+            self.understood.pop(key, None)  # the next person tries again
+        return found
+
+    async def pick_lookups(self, question, story):
+        """The AI picks from the list of statistics. It sees the question, but never the score."""
+        reply = await self.request(questions.PICK, {"lookups": questions.catalogue(), "players": story.players(),
+                                                    "question": question}, temperature=0)
+        return None if reply is None else questions.clean(reply.get("lookups"), story)
 
     # ---- highlights at the end of an innings ----
 
