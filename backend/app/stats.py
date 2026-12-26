@@ -1,0 +1,332 @@
+"""Facts worked out from the stored balls. "Ask the match" can only answer with these.
+
+Each function below takes the Story (the match as stored) and returns a finished sentence, or
+None when there is no such fact yet. No AI is involved here, so every number is real.
+"""
+import json
+
+from fastapi import HTTPException
+
+from .cricket import OVERS, TEAMS, TEAM_NAMES, scoreboard
+
+LOOKUPS = {}
+
+
+def lookup(about, needs=None):
+    """Register a function that answers one kind of question. `needs` is "player" or "over"."""
+    def add(function):
+        LOOKUPS[function.__name__] = {"answer": function, "about": about, "needs": needs}
+        return function
+    return add
+
+
+def read_story(db, match):
+    """The match being played, with every ball of it, and the last ball of the match before."""
+    with db.transaction() as conn:
+        row = conn.execute("SELECT seq,state FROM matches WHERE id=?", (match,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Match not found")
+        state = json.loads(row["state"])
+        balls = conn.execute("SELECT payload FROM balls WHERE match_id=? AND cycle=? ORDER BY seq",
+                             (match, state["cycle"])).fetchall()
+        before = conn.execute("SELECT payload FROM balls WHERE match_id=? AND cycle=? ORDER BY seq DESC LIMIT 1",
+                              (match, state["cycle"] - 1)).fetchone()
+    return Story(row["seq"], state, [json.loads(ball["payload"]) for ball in balls],
+                 json.loads(before["payload"]) if before else None)
+
+
+class Card:
+    """One innings, added up ball by ball."""
+
+    def __init__(self, team, bowling_team, balls):
+        self.team, self.bowling_team, self.balls = team, bowling_team, balls
+        self.batters, self.bowlers, self.overs = {}, {}, {}
+        for ball in balls:
+            bat = self.batters.setdefault(ball["batter"], {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": None})
+            bat["runs"] += ball["bat_runs"]
+            bat["balls"] += ball["extra"] != "wide"
+            bat["fours"] += ball["bat_runs"] == 4
+            bat["sixes"] += ball["bat_runs"] == 6
+            if ball["wicket"]:
+                bat["out"] = ball
+            for tally in (self.bowlers.setdefault(ball["bowler"], {"runs": 0, "balls": 0, "wickets": 0}),
+                          self.overs.setdefault(ball["over"], {"bowler": ball["bowler"], "runs": 0, "balls": 0, "wickets": 0})):
+                tally["runs"] += ball["runs"]
+                tally["balls"] += ball["legal"]
+                tally["wickets"] += ball["wicket"]
+
+
+class Story:
+    def __init__(self, seq, state, balls, before=None):
+        self.seq, self.state, self.balls, self.before = seq, state, balls, before
+        self.now = scoreboard(state)
+        self.cards = [Card(TEAM_NAMES[n - 1], TEAM_NAMES[2 - n], [ball for ball in balls if ball["innings"] == n])
+                      for n in range(1, state["innings"] + 1)]
+        self.card = self.cards[-1]  # the innings being played
+
+    def players(self):
+        return [name for team in TEAMS.values() for name in team]
+
+    def crease(self):
+        names = TEAMS[self.now["batting_team"]]
+        return names[self.state["striker"]], names[self.state["non_striker"]]
+
+    def batting(self, player):
+        """(numbers, card) for a batter. Someone who has not faced a ball yet has 0 off 0."""
+        for card in self.cards:
+            if player in card.batters:
+                return card.batters[player], card
+        if player in self.crease():
+            return {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": None}, self.card
+        return None, None
+
+    def bowling(self, player):
+        return next(((card.bowlers[player], card) for card in self.cards if player in card.bowlers), (None, None))
+
+
+def many(count, word):
+    return f"{count} {word if count == 1 else word + ('es' if word.endswith('x') else 's')}"
+
+
+def overs_text(balls):
+    return f"{balls // 6}.{balls % 6}"
+
+
+def batter_text(bat):
+    extra = f" ({many(bat['fours'], 'four')}, {many(bat['sixes'], 'six')})" if bat["fours"] or bat["sixes"] else ""
+    return f"{bat['runs']}{'' if bat['out'] else '*'} off {many(bat['balls'], 'ball')}{extra}"
+
+
+def bowler_text(bowl):
+    return f"{bowl['wickets']}/{bowl['runs']} in {overs_text(bowl['balls'])} overs"
+
+
+def result_text(ball):
+    """How a finished match ended, from its last ball."""
+    end = ball["scoreboard"]
+    if not end["complete"] or end["innings"] == 1:
+        return None
+    if end["runs"] > end["first_innings"]:
+        return f"{end['batting_team']} won by {many(10 - end['wickets'], 'wicket')}"
+    if end["runs"] == end["first_innings"]:
+        return "The match was tied"
+    return f"{end['bowling_team']} won by {many(end['first_innings'] - end['runs'], 'run')}"
+
+
+def finished(s):
+    return result_text(s.balls[-1]) if s.balls and s.state["complete"] else None
+
+
+# ---- the questions -----------------------------------------------------------------------
+
+@lookup("current score, how the match stands")
+def score(s):
+    now = s.now
+    text = f"{now['batting_team']} are {now['runs']}/{now['wickets']} after {now['overs']} overs against {now['bowling_team']}."
+    if finished(s):
+        return f"{text} {finished(s)}."
+    return f"{text} {chase(s)}" if now["target"] else text
+
+
+def chase(s):
+    left = OVERS * 6 - s.now["legal_balls"]
+    return f"They need {many(s.now['target'] - s.now['runs'], 'run')} off {many(left, 'ball')} to win."
+
+
+@lookup("top scorer, most runs, best batter of the match")
+def top_scorer(s):
+    everyone = [(bat, name, card) for card in s.cards for name, bat in card.batters.items()]
+    high = max((bat["runs"] for bat, _, _ in everyone), default=0)
+    if not high:
+        return "Nobody has scored yet."
+    best = [f"{name} ({card.team}) with {batter_text(bat)}" for bat, name, card in everyone if bat["runs"] == high]
+    return f"Top scorer of this match: {' and '.join(best)}."
+
+
+@lookup("most wickets, best bowler of the match")
+def top_bowler(s):
+    found = [(bowl, name, card) for card in s.cards for name, bowl in card.bowlers.items() if bowl["wickets"]]
+    if not found:
+        return "Nobody has taken a wicket yet."
+    bowl, name, card = min(found, key=lambda item: (-item[0]["wickets"], item[0]["runs"]))
+    return f"{name} ({card.bowling_team}) has the best figures: {bowler_text(bowl)}."
+
+
+@lookup("runs, balls, fours, sixes or strike rate of one batter", needs="player")
+def batter(s, player):
+    bat, card = s.batting(player)
+    if not bat:
+        return f"{player} has not batted in this match."
+    strike = f", strike rate {100 * bat['runs'] / bat['balls']:.1f}" if bat["balls"] else ""
+    return f"{player} ({card.team}) has {batter_text(bat)}{strike}."
+
+
+@lookup("overs, runs, wickets or economy of one bowler", needs="player")
+def bowler(s, player):
+    bowl, card = s.bowling(player)
+    if not bowl:
+        return f"{player} has not bowled in this match."
+    economy = f", economy {6 * bowl['runs'] / bowl['balls']:.2f}" if bowl["balls"] else ""
+    return f"{player} ({card.bowling_team}) has {bowler_text(bowl)}{economy}."
+
+
+@lookup("who got one batter out and when, or whether they are still batting", needs="player")
+def how_out(s, player):
+    bat, _ = s.batting(player)
+    if not bat:
+        return f"{player} has not batted in this match."
+    if not bat["out"]:
+        return f"{player} is not out on {bat['runs']}."
+    return f"{player} was out for {bat['runs']}, to {bat['out']['bowler']} in over {bat['out']['over'] + 1}."
+
+
+@lookup("current run rate")
+def run_rate(s):
+    return f"{s.now['batting_team']} are scoring at {s.now['run_rate']} runs an over." if s.now["legal_balls"] else None
+
+
+@lookup("required run rate in the chase")
+def required_rate(s):
+    left = OVERS * 6 - s.now["legal_balls"]
+    if not s.now["target"]:
+        return "There is no required rate in the first innings."
+    if finished(s):
+        return f"{finished(s)}."
+    return f"{s.now['batting_team']} need {6 * (s.now['target'] - s.now['runs']) / left:.2f} runs an over."
+
+
+@lookup("the target, or how many runs are needed to win")
+def target(s):
+    if not s.now["target"]:
+        return "No target yet: this is the first innings."
+    return f"The target is {s.now['target']}. " + (f"{finished(s)}." if finished(s) else chase(s))
+
+
+@lookup("wickets fallen, or wickets left")
+def wickets(s):
+    return f"{s.now['batting_team']} have lost {many(s.now['wickets'], 'wicket')}, with {10 - s.now['wickets']} left."
+
+
+@lookup("overs bowled, or overs left")
+def overs(s):
+    left = overs_text(OVERS * 6 - s.now["legal_balls"])
+    return f"{s.now['overs']} overs have been bowled, with {left} left in this innings."
+
+
+@lookup("number of fours and sixes, boundaries")
+def boundaries(s):
+    return "; ".join(f"{card.team}: {many(sum(bat['fours'] for bat in card.batters.values()), 'four')} and "
+                     f"{many(sum(bat['sixes'] for bat in card.batters.values()), 'six')}" for card in s.cards) + "."
+
+
+@lookup("batter with the most sixes")
+def most_sixes(s):
+    everyone = {name: bat["sixes"] for card in s.cards for name, bat in card.batters.items()}
+    high = max(everyone.values(), default=0)
+    best = " and ".join(name for name, sixes in everyone.items() if sixes == high)
+    return f"Most sixes: {best}, with {high}." if high else "No sixes yet."
+
+
+@lookup("dot balls: how many balls brought no run")
+def dot_balls(s):
+    dots = sum(ball["runs"] == 0 for ball in s.card.balls)
+    return f"{many(dots, 'dot ball')} in this innings, out of {many(len(s.card.balls), 'ball')}."
+
+
+@lookup("extras: wides and no-balls")
+def extras(s):
+    wides, no_balls = (sum(ball["extra"] == kind for ball in s.card.balls) for kind in ("wide", "no_ball"))
+    return f"{many(wides + no_balls, 'extra')} in this innings: {many(wides, 'wide')} and {many(no_balls, 'no-ball')}."
+
+
+@lookup("who is batting now, batters at the crease")
+def at_the_crease(s):
+    if s.state["complete"]:
+        return "The innings has just ended, so nobody is at the crease."
+    striker, other = s.crease()
+    return (f"{striker} is on strike with {batter_text(s.batting(striker)[0])}. "
+            f"{other} is at the other end with {batter_text(s.batting(other)[0])}.")
+
+
+@lookup("the partnership between the two current batters")
+def partnership(s):
+    if s.state["complete"]:
+        return "The innings has just ended, so there is no partnership now."
+    last_out = max((n for n, ball in enumerate(s.card.balls) if ball["wicket"]), default=-1)
+    stand = s.card.balls[last_out + 1:]
+    faced = sum(ball["extra"] != "wide" for ball in stand)
+    return f"{' and '.join(s.crease())} have added {sum(ball['runs'] for ball in stand)} off {many(faced, 'ball')}."
+
+
+@lookup("who is bowling now, or who bowled last")
+def current_bowler(s):
+    return bowler(s, s.card.balls[-1]["bowler"]) if s.card.balls else None
+
+
+@lookup("what happened on the last ball")
+def last_ball(s):
+    if not s.balls:
+        return None
+    ball = s.balls[-1]
+    return f"Ball {ball['over']}.{ball['ball']}: {ball['commentary']}"
+
+
+@lookup("the last wicket, who got out most recently")
+def last_wicket(s):
+    ball = next((ball for ball in reversed(s.balls) if ball["wicket"]), None)
+    if not ball:
+        return "No wicket has fallen yet."
+    runs = ball["scoreboard"]["batters"][ball["batter"]]["runs"]
+    return f"{ball['batter']} was the last to go, for {runs}, to {ball['bowler']} in over {ball['over'] + 1}."
+
+
+@lookup("runs scored in the most recent finished or running over")
+def last_over(s):
+    return over_line(s, max(s.card.overs)) if s.card.overs else None
+
+
+@lookup("runs in one over of this innings, by over number from 1 to 20", needs="over")
+def one_over(s, over):
+    return over_line(s, over - 1) if over - 1 in s.card.overs else f"Over {over} has not been bowled in this innings."
+
+
+def over_line(s, number):
+    over = s.card.overs[number]
+    return f"Over {number + 1}, bowled by {over['bowler']}: {many(over['runs'], 'run')} and {many(over['wickets'], 'wicket')}."
+
+
+@lookup("the most expensive over, highest scoring over")
+def best_over(s):
+    if not s.card.overs:
+        return None
+    return "Highest-scoring over of this innings. " + over_line(s, max(s.card.overs, key=lambda n: s.card.overs[n]["runs"]))
+
+
+@lookup("score after the first six overs, the powerplay")
+def powerplay(s):
+    done = [ball for ball in s.card.balls if ball["over"] < 6]
+    if not done:
+        return None
+    line = done[-1]["scoreboard"]
+    return f"{line['batting_team']} were {line['runs']}/{line['wickets']} after {line['overs']} overs of the powerplay."
+
+
+@lookup("the first innings score")
+def first_innings(s):
+    if s.state["innings"] == 1:
+        return "The first innings is still being played. " + score(s)
+    line = s.cards[0].balls[-1]["scoreboard"]
+    return f"{line['batting_team']} made {line['runs']}/{line['wickets']} in {line['overs']} overs."
+
+
+@lookup("which teams are playing, who is batting")
+def teams(s):
+    return f"{s.now['batting_team']} are batting against {s.now['bowling_team']}. This is innings {s.state['innings']}."
+
+
+@lookup("who won, the result of this match or the previous one")
+def result(s):
+    if finished(s):
+        return f"{finished(s)}."
+    before = f" The previous match: {result_text(s.before)}." if s.before and result_text(s.before) else ""
+    return "This match is still being played." + before

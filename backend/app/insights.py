@@ -9,9 +9,13 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 
+from . import questions
 from .cricket import scoreboard
+from .stats import read_story
 
 REFUSAL = "I can't answer that from the stored match data."
+NOT_UNDERSTOOD = ("I couldn't work out that question just now. Try a shorter one, such as "
+                  "\"Who is the top scorer?\" or \"What was the last wicket?\"")
 
 
 class Question(BaseModel):
@@ -187,9 +191,22 @@ Example: "{result}! {batter} faces {bowler}." """
         seq, s = await asyncio.to_thread(snapshot,self.db,match)
         lines = options(question,s)
         if not lines:
-            return {"answer":REFUSAL,"seq":seq,"source":"refusal"}
+            return await self.look_up(match, question)
         picks = await self.choose("Choose the clearest answer", {"question":question,"choices":lines})
         return {"answer":lines[picks[0] if picks else 0],"seq":seq,"source":"groq" if picks else "fallback"}
+
+    async def look_up(self, match, question):
+        """All other questions: find the statistics that answer it, then let code write the answer."""
+        story = await asyncio.to_thread(read_story,self.db,match)
+        lookups, source = questions.match_simple(question,story), "fallback"
+        if lookups is None:
+            picked = await self.request(questions.PICK, {"lookups":questions.catalogue(),
+                                                         "players":story.players(),"question":question})
+            if not isinstance(picked,dict):  # no AI right now: say so, instead of blaming the match data
+                return {"answer":NOT_UNDERSTOOD,"seq":story.seq,"source":"refusal"}
+            lookups, source = picked.get("lookups"), "groq"
+        answer = questions.answer(lookups,story)
+        return {"answer":answer or REFUSAL,"seq":story.seq,"source":source if answer else "refusal"}
 
     def enqueue(self, event):
         if self.settings.groq_key and not self.queue.full():
