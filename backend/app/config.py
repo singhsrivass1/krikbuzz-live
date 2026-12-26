@@ -15,6 +15,9 @@ class Settings:
     moderation_model: str = "openai/gpt-oss-20b"
     admin_email: str = ""
     admin_password: str = ""
+    demo_logins: bool = False
+    pause_minutes: float = 15  # the match waits when nobody has used the site this long. 0: never
+    public_url: str = ""
 
     @classmethod
     def from_env(cls):
@@ -39,4 +42,7 @@ class Settings:
                    groq_key=os.getenv("GROQ_API_KEY", "").strip(),
                    insight_model=os.getenv("INSIGHT_MODEL", cls.insight_model),
                    moderation_model=os.getenv("MODERATION_MODEL", cls.moderation_model),
-                   admin_password=os.getenv("ADMIN_PASSWORD", ""))
+                   admin_password=os.getenv("ADMIN_PASSWORD", ""),
+                   demo_logins=os.getenv("DEMO_LOGINS", "true").lower() == "true",
+                   pause_minutes=float(os.getenv("PAUSE_MINUTES", "15")),
+                   public_url=os.getenv("RENDER_EXTERNAL_URL", ""))  # set by Render itself

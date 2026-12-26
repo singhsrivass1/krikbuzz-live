@@ -1,6 +1,7 @@
 """Single-process live stream. Each socket has exactly one sender."""
 import asyncio
 import json
+import time
 from collections import defaultdict
 from contextlib import contextmanager
 
@@ -21,6 +22,12 @@ class Hub:
         self.listeners = defaultdict(set)
         self.chat_writer = asyncio.Lock()
         self.writer = asyncio.Lock()
+        self.last_visit = time.monotonic()
+
+    def idle(self, seconds):
+        """True when no fan is connected and nobody has used the site for this long."""
+        connected = self.listeners or (self.relay and self.relay.secondary.listeners)
+        return not connected and time.monotonic() - self.last_visit > seconds
 
     async def history(self, match):
         """The balls of one match and its newest seq. KeyError for an unknown match."""

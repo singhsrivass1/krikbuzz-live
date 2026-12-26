@@ -55,11 +55,15 @@ def create_user(db, email, password, name, role="fan"):
             raise HTTPException(409, "Email already registered")
         return {"id": uid, "email": email.lower().strip(), "name": name.strip(), "role": role}
 
-def login(db, email, password):
+def login(db, email, password, wrong_passwords=None):
+    if wrong_passwords:
+        wrong_passwords.check(email)
     with db.transaction() as conn:
         row = conn.execute("SELECT * FROM users WHERE email=?", (email.lower().strip(),)).fetchone()
     valid = verify_password(password, row["password_hash"] if row else DUMMY_HASH)
     if not row or not valid:
+        if wrong_passwords:
+            wrong_passwords.add(email)
         raise HTTPException(401, "Invalid email or password")
     if row["password_hash"].startswith("pbkdf2_sha256$"):
         encoded = hash_password(password)
@@ -81,6 +85,18 @@ def authenticated_user(db, secret, token):
     if row is None:
         raise HTTPException(401, "Account not found")
     return public_user(row)
+
+# Public logins for the judges, listed in the README. The only thing an admin can do is bowl an
+# extra ball in the demo match, at most 60 a minute.
+DEMO_LOGINS = [("fan@krikbuzz.live", "krikbuzz-fan-2026", "Demo Fan", "fan"),
+               ("admin@krikbuzz.live", "krikbuzz-admin-2026", "Demo Admin", "admin")]
+
+def seed_demo_logins(db):
+    for email, password, name, role in DEMO_LOGINS:
+        with db.transaction() as conn:
+            exists = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+        if not exists:
+            create_user(db, email, password, name, role)
 
 def seed_admin(db, email, password):
     if not email and not password:
