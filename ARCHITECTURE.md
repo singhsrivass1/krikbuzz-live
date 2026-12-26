@@ -1,6 +1,6 @@
 # Architecture
 
-## Phase 1 design and planned evolution
+## Live match flow
 
 ```mermaid
 flowchart LR
@@ -9,20 +9,20 @@ flowchart LR
   P --> API[FastAPI REST]
   T -->|after commit| H[WebSocket hub]
   H --> F[Browser client]
-  T -. Phase 3: asynchronous jobs .-> AI[LLM commentary]
+  H -. asynchronous jobs .-> AI[LLM commentary]
   P -. Grounded query .-> Q[Ask API]
 ```
 
-Solid arrows are implemented. Dashed arrows are planned. Every ball is an immutable event, and its associated match state is updated in the same transaction before it can be broadcast.
+Dashed arrows show AI work outside the commit path. Every ball is an immutable event, and its associated match state is updated in the same transaction before it can be broadcast.
 
 ## Storage
 
 - `users`: unique normalized email; UUID; password hash; role.
 - `matches`: match ID, last sequence, serialized current cricket state (cycle, innings, batting stats, score).
 - `balls`: primary key (match_id, seq); cycle, innings, zero-based over, serialized delivery and score snapshot; indexed by over for predictions.
-- Predictions keyed by (fan, match, cycle, innings, over). Planned: chat messages and moderation status; AI commentary separate from the authoritative ball event.
+- Predictions keyed by (fan, match, cycle, innings, over). Chat messages have their own cursor. AI upgrades live in insights, separate from the authoritative ball event.
 
-SQLite WAL and a write transaction serialize local writes. Postgres row locking serializes writers per match. RLS enabled on the Postgres tables to limit exposure through Supabase's data API; backend connects directly with its server-side database credentials. The next deployment phase must verify privileges against the actual Supabase project.
+SQLite WAL and a write transaction serialize local writes. Postgres row locking serializes writers per match. Row-level security is enabled on application tables. The application uses a dedicated database owner.
 
 ## Scoring and API decisions
 
@@ -47,16 +47,16 @@ Prediction insertion and ball production acquire the same match lock. The writer
 
 Settlement updates only pending rows in the ball transaction. Standings sum settled rows, ordered by points then user ID. The HTTP endpoint reads the match cursor and standings in a consistent snapshot. Embedding standings in the final ball of each over makes replays deterministic and avoids a second stream cursor. Snapshot size grows with participation. At higher volumes, switch to a bounded top list plus paginated standings.
 
-## Upcoming AI and chat
+## AI and chat constraints
 
-LLM never produces authoritative figures. Derive stats deterministically from current match/cycle events; answer through allowlisted stat intents and structured evidence, refuse unsupported questions. Commentary uses immutable per-ball fields; timeouts and errors must not delay ball commit or fan-out. Explicitly distinguish AI-generated versus fallback commentary and moderation. Chat rate limit and persistence need server-side tests.
+LLM never produces authoritative figures. Derive stats deterministically from current match/cycle events; answer through allowlisted stat intents and structured evidence, refuse unsupported questions. Commentary uses immutable per-ball fields; timeouts and errors must not delay ball commit or fan-out. Explicitly distinguish AI-generated versus fallback commentary and moderation. CI covers chat rate limits and persistence.
 
 ## Deployment and scale risks
 
-- Free Render may sleep after idle; cold start can violate an immediate evaluation. Render Postgres persists across redeploys until database expiry, but cannot keep a sleeping simulator running. Need verify a permitted free always-on host or discuss budget; no external artificial keep-alive assumption.
-- Full historical snapshots are currently verbose. Before continuous deployment, estimate actual PostgreSQL table/index growth and optimize event encoding without losing replay correctness.
-- At 100k clients, per-instance socket limits, memory/backpressure and outbound bandwidth become bottlenecks. Redis pub/sub distributes notifications, but durable Postgres events remain replay authority. Multi-instance free-tier capacity remains unverified.
-- Production uses a PostgreSQL pool of one to six connections. The free database expires 23 January 2027.
+- Free Render can sleep after idle. The simulator pauses while asleep and resumes on wake. PostgreSQL preserves the cursor. Cold starts and free quotas limit availability.
+- The service uses a direct PostgreSQL pool with one to six connections. Snapshots grow with deliveries and participation. Monitor storage, transfer and compute.
+- With REDIS_URL, live sockets alternate between a local hub and a subscriber on the Redis channel. Each server has an origin ID so the publisher ignores its own echo on the primary hub. Gaps close the stream for ordered database replay. CI runs two servers against one database and Redis. The live demo uses one Render worker.
+- At 100,000 fans, socket memory, slow readers and bandwidth are likely bottlenecks. Partition subscribers across workers, elect one simulator per match, share provider budgets and use a durable outbox for committed events. Redis pub/sub itself has no replay log.
 
 ## Fan chat
 

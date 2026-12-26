@@ -57,7 +57,7 @@ ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgr
 1. Open the match centre in two tabs. Compare deliveries, switch to the scorecard, and reconnect one tab. Explain why only the ball sequence advances the replay cursor.
 2. Create a fan account, predict the next over and watch settlement. Show duplicate/late rejection and the leaderboard.
 3. Compare a run-rate answer with its ball number. Try an unsupported future prediction and explain the refusal. Identify fallback labels.
-4. Show a benign chat message and moderation handling. Keep admin credentials off camera. Explain why the single worker and expiring free database limit this demo.
+4. Show a benign chat message and moderation handling. Keep admin credentials off camera. Explain why the single worker and free quotas limit this demo.
 
 ## 24 Dec 2026 — verified deployment
 
@@ -66,3 +66,19 @@ ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgr
 [Deployed commit and CI](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510999584) added a time-limited private release check after the public test. Startup confirmed PostgreSQL, successful admin login and persisted sequence 86. Live moderation allowed one cricket compliment and blocked one threat without publishing either. ChatGPT assisted with the recovery retry, smoke test and documentation. This sample does not establish general moderation accuracy. Live innings summary selection and multi-instance operation remain unverified.
 
 Hosting uses one free Singapore web service and a private free Render database expiring 23 Jan 2027. The free web service may sleep. Preserve records before database expiry. Review the implementation and competition requirements before submitting personally.
+
+## 26 Dec 2026 — bonus verification
+
+[Public checks](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51913067294) validated 1,280 live samples and 64 reconnects against persisted events. Median 130.50 ms, p95 177.41 ms, maximum 215.51 ms with 122 ms clock uncertainty. Maximum catch-up took 2.72 seconds. A separate CI fixture initially read the wrong match after the Redis test inserted another match. [Corrected fixture and migration rehearsal](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51913300239) selected demo by ID and passed.
+
+The public recap check compared Groq's three selections at ball 1801 with stored facts. Mumbai Meteors finished on 163/10 at 9.06 runs per over, with Aman Joshi top scoring on 36. A mobile Chromium session received a grounded answer from a simulated transcript, reloaded 63/1 offline and reconnected. CI exercised signed Web Push with the outbound HTTP call intercepted. Actual device delivery and microphone hardware need a compatible device.
+
+ChatGPT assisted with the bonus implementation, service configuration, test automation, verification and documentation.
+
+[Integration checks](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51913618532) passed all seven jobs. The mobile check exercised the live push key and dispatched a synthetic push to the deployed service worker. It intercepted the call to display the notification. The two-server test idled past the Redis socket timeout before testing fan-out in both directions.
+
+### PostgreSQL handoff
+
+The private Render database was due to expire on 23 January. During a short read-only window the production service copied all nine application tables into its own empty Neon Free PostgreSQL 17 database in Singapore. Transactional row-count checks confirmed 2,190 balls, 1,098 insights, one match, one user, one VAPID configuration and zero rows in each remaining table. The startup check confirmed admin login at seq 2190. Moderation allowed the sports compliment and returned HTTP 422 for the threat. The simulator resumed on Neon. The normal runtime uses DATABASE_URL alone.
+
+For an operator repeating this migration, first deploy FREEZE_DB=1 with the existing DATABASE_URL and a dedicated empty NEON_DATABASE_URL. Wait for all writers to stop. Deploy FREEZE_DB=0 with COPY_FROZEN_DB=1. Confirm the target marker, counts, login, sequence and live writes before setting DATABASE_URL to the target, clearing NEON_DATABASE_URL and disabling COPY_FROZEN_DB. Never point back at a stale database after accepting new writes.

@@ -37,15 +37,17 @@ The test suite creates disposable databases and test-only accounts. Production a
 |---|---|
 | M1 Auth and roles | Implemented; local contract tests pass |
 | M2 Sequenced score and simulator | Implemented; local tests pass |
-| M3 WebSocket fan-out / ordered reconnect | 64 clients and 64 reconnects passed on 24 Dec 2026, see PROGRESS.md |
+| M3 WebSocket fan-out / ordered reconnect | 64 clients and 64 reconnects passed on 26 Dec 2026, see PROGRESS.md |
 | M4 Predictions / leaderboard | Integrated with match centre |
 | M5 Fan chat and AI moderation | Live moderation smoke test passed on two synthetic messages |
 | M6 AI commentary and grounded Q&A | Groq commentary and grounded answers verified on Render |
 | M7 Mobile UI / accessibility | Responsive web client, keyboard controls, live status and browser tests |
-| G1 Redis multi-instance | Pending; requires budget/hosting verification |
-| G2 Innings summary | Three highlights at innings close, live Groq check pending |
-| Bonuses | Pending |
-| Live deployment | Render Singapore, PostgreSQL 17 and admin login verified |
+| G1 Redis multi-instance | Two independent servers verified in CI. Live demo runs two hubs in one worker |
+| G2 Innings summary | Three highlights at innings close. Groq selection verified against stored ball 1801 |
+| Wicket alerts | Opt-in Web Push with signed, encrypted notifications |
+| Offline PWA | Scorecard persists on the device after first online load |
+| Voice Ask | Browser speech input and read-aloud, with typed fallback |
+| Live deployment | Render Singapore, Neon PostgreSQL 17 and admin login verified |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) and [PROGRESS.md](PROGRESS.md).
 
@@ -119,7 +121,14 @@ The checks use a disposable server, test-only accounts, controlled deliveries an
 
 ## Free deployment and verification
 
-The repository Blueprint targets the existing Singapore Free service and its dedicated private Render PostgreSQL 17 database. The database expires on 23 Jan 2027. Export before expiry if records must be kept. A separate install must adjust the database name and owner and set GROQ_API_KEY in the service environment. Render generates JWT_SECRET and ADMIN_PASSWORD. Keep both private. For deployment use one worker, as live subscribers and request limits are process-local.
+Render hosts the application in Singapore. The live service uses Neon Free in the same region. Use a dedicated PostgreSQL 17 database, one web worker and one simulator. Configure DATABASE_URL, JWT_SECRET, ADMIN_PASSWORD, ADMIN_EMAIL and GROQ_API_KEY privately. REDIS_URL enables cross-hub fan-out. Keep the same JWT signing secret and push_config table across releases.
+
+### Try the bonus features
+
+- Open the scorecard online and wait for “Saved on device”. Switch to airplane mode and reload. The service worker caches static assets, while the browser stores the last 40 public deliveries and latest recap. Reconnect to resume.
+- Sign in, choose Wicket alerts and allow notifications on a supported browser. On iOS use an installed Home Screen app. Toggle again to unsubscribe. Delivery requires a running simulator and a reachable push provider.
+- In Ask, choose Ask by voice and say “What is the score?” Speech recognition depends on browser support, language settings, network and microphone permission. Type the question if recognition is unavailable.
+- Check GET /api/matches/demo/summaries. AI means a fresh selection, AI format reuses the model’s previous ordering with new facts, and Ball data means deterministic fallback.
 
 Production limits provider calls across chat and insights to 9 per rolling minute and 95 per rolling day per process. Restarts clear these counters. Provider quotas can still apply. The app uses factual ball data when AI is unavailable and refuses unchecked chat. The model chooses among computed answers, never calculates scores. Templates are validated before use. AI labels identify the source.
 
