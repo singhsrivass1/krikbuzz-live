@@ -3,7 +3,7 @@ import os
 from collections import deque
 import time
 import httpx
-from . import chat, insights, push
+from . import chat, insights, push, stats
 from .relay import Relay
 import logging
 import re
@@ -19,7 +19,7 @@ from .config import Settings
 from .db import Database
 from .keepalive import keep_awake
 from .limits import RateLimit
-from .predictions import Prediction, leaderboard, submit
+from .predictions import Prediction, leaderboard, my_predictions, submit
 from .stream import Hub
 from .store import get_matches, seed_demo
 
@@ -228,6 +228,8 @@ def create_app(settings=None, *, moderation_transport=None):
 
     @app.post("/api/auth/signup")
     def signup(body: SignupBody):
+        if chat.is_abusive(body.name):  # names are shown in the chat and on the leaderboard
+            raise HTTPException(422, "Please choose another name")
         user = create_user(db, body.email, body.password, body.name)
         return {"token": issue_token(user, settings.jwt_secret), "user": user}
 
@@ -256,6 +258,19 @@ def create_app(settings=None, *, moderation_transport=None):
             yield "]}" if before == "," else before + "]}"
         return StreamingResponse(body(), media_type="application/json")
 
+    cards = {}  # match -> its newest scorecard, so a crowd that opens the page together shares one
+
+    @app.get("/api/matches/{match_id}/scorecard")
+    async def scorecard(match_id: str):
+        try:
+            _, newest = await hub.history(match_id)
+        except KeyError:
+            raise HTTPException(404, "Match not found")
+        if match_id not in cards or cards[match_id]["seq"] < newest:
+            story = await asyncio.to_thread(stats.read_story, db, match_id)
+            cards[match_id] = stats.overview(story)
+        return cards[match_id]
+
     @app.post("/api/matches/{match_id}/simulate")
     async def simulate(match_id: str, user=Depends(current_user)):
         if user["role"] != "admin":
@@ -274,6 +289,10 @@ def create_app(settings=None, *, moderation_transport=None):
             return submit(db, match_id, user["id"], body)
         except KeyError:
             raise HTTPException(404, "Match not found")
+
+    @app.get("/api/matches/{match_id}/predictions")
+    def picks(match_id: str, user=Depends(current_user)):
+        return {"predictions": my_predictions(db, match_id, user["id"])}
 
     @app.get("/api/matches/{match_id}/leaderboard")
     def standings(match_id: str):

@@ -7,7 +7,8 @@ import json
 
 from fastapi import HTTPException
 
-from .cricket import OVERS, TEAMS, TEAM_NAMES, scoreboard
+from .cricket import LOOKS, OVERS, TEAMS, TEAM_NAMES, result_text, scoreboard
+from .predictions import window
 
 LOOKUPS = {}
 
@@ -101,20 +102,46 @@ def bowler_text(bowl):
     return f"{bowl['wickets']}/{bowl['runs']} in {overs_text(bowl['balls'])} overs"
 
 
-def result_text(ball):
-    """How a finished match ended, from its last ball."""
-    end = ball["scoreboard"]
-    if not end["complete"] or end["innings"] == 1:
-        return None
-    if end["runs"] > end["first_innings"]:
-        return f"{end['batting_team']} won by {many(10 - end['wickets'], 'wicket')}"
-    if end["runs"] == end["first_innings"]:
-        return "The match was tied"
-    return f"{end['bowling_team']} won by {many(end['first_innings'] - end['runs'], 'run')}"
-
-
 def finished(s):
-    return result_text(s.balls[-1]) if s.balls and s.state["complete"] else None
+    return result_text(s.now)
+
+
+def last_result(s):
+    """How the match before this one ended."""
+    return result_text(s.before["scoreboard"]) if s.before else None
+
+
+def stand(s):
+    """Runs and balls since the last wicket of this innings."""
+    last_out = max((n for n, ball in enumerate(s.card.balls) if ball["wicket"]), default=-1)
+    balls = s.card.balls[last_out + 1:]
+    return {"runs": sum(ball["runs"] for ball in balls), "balls": sum(ball["extra"] != "wide" for ball in balls)}
+
+
+# ---- the full scorecard ------------------------------------------------------------------
+
+def overview(s):
+    """What the page needs to draw both innings. After that it adds every live ball itself."""
+    return {"seq": s.seq, "cycle": s.state["cycle"], "innings": s.state["innings"], "result": finished(s),
+            "last_result": last_result(s), "next_over": window(s.state),
+            "teams": [{"name": name, **LOOKS[name]} for name in TEAM_NAMES], "scorecards": [details(s, card) for card in s.cards]}
+
+
+def details(s, card):
+    playing = card is s.card
+    board = s.now if playing else card.balls[-1]["scoreboard"]
+    crease = s.crease() if playing else (None, None)
+    waiting = [name for name in crease if name and name not in card.batters]  # at the crease, but no ball faced yet
+    return {
+        "innings": board["innings"], "team": card.team, "runs": board["runs"], "wickets": board["wickets"],
+        "overs": board["overs"], "rate": board["run_rate"], "target": board["target"], "complete": board["complete"],
+        "striker": crease[0], "non_striker": crease[1], "partnership": stand(s) if playing else None,
+        "extras": sum(ball["runs"] - ball["bat_runs"] for ball in card.balls),
+        "batters": [{"name": name, "runs": bat["runs"], "balls": bat["balls"], "fours": bat["fours"], "sixes": bat["sixes"],
+                     "out": bat["out"] and f"out to {bat['out']['bowler']}"} for name, bat in card.batters.items()]
+        + [{"name": name, "runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": None} for name in waiting],
+        "bowlers": [{"name": name, **bowl} for name, bowl in card.bowlers.items()],
+        "over_by_over": [[over["runs"], over["wickets"]] for _, over in sorted(card.overs.items())]}
 
 
 # ---- the questions -----------------------------------------------------------------------
@@ -252,10 +279,8 @@ def at_the_crease(s):
 def partnership(s):
     if s.state["complete"]:
         return "The innings has just ended, so there is no partnership now."
-    last_out = max((n for n, ball in enumerate(s.card.balls) if ball["wicket"]), default=-1)
-    stand = s.card.balls[last_out + 1:]
-    faced = sum(ball["extra"] != "wide" for ball in stand)
-    return f"{' and '.join(s.crease())} have added {sum(ball['runs'] for ball in stand)} off {many(faced, 'ball')}."
+    together = stand(s)
+    return f"{' and '.join(s.crease())} have added {together['runs']} off {many(together['balls'], 'ball')}."
 
 
 @lookup("who is bowling now, or who bowled last")
@@ -328,5 +353,5 @@ def teams(s):
 def result(s):
     if finished(s):
         return f"{finished(s)}."
-    before = f" The previous match: {result_text(s.before)}." if s.before and result_text(s.before) else ""
+    before = f" The previous match: {last_result(s)}." if last_result(s) else ""
     return "This match is still being played." + before

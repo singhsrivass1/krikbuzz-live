@@ -53,6 +53,16 @@ def submit(db, match, user, body):
         return {**target, "bucket": body.bucket, "accepted_seq": row["seq"]}
 
 
+def my_predictions(db, match, user):
+    """A fan's newest predictions, with points once the over is finished."""
+    with db.transaction() as conn:
+        rows = conn.execute(
+            """SELECT cycle,innings,over_number,bucket,points,voided FROM predictions WHERE match_id=? AND user_id=?
+               ORDER BY cycle DESC,innings DESC,over_number DESC LIMIT 20""", (match, user)).fetchall()
+    return [{"cycle": row["cycle"], "innings": row["innings"], "over": row["over_number"], "bucket": row["bucket"],
+             "points": row["points"], "void": bool(row["voided"])} for row in rows]
+
+
 def leaders(conn, match, cycle):
     rows = conn.execute(
         """SELECT p.user_id, u.name, SUM(p.points) AS points, COUNT(*) AS scored
