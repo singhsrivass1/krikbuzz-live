@@ -86,7 +86,7 @@ function renderFeed(){
  $('rows').replaceChildren(...(rows.length?rows:[node('p',highlights?'No recent boundaries or wickets.':'Waiting for the first ball…')]))
  const end=lastSummary
  $('summary').replaceChildren()
- if(end)$('summary').append(node('strong','Innings '+(end.innings||'')+' highlights'+(end.summary_source==='groq_selection'?' · AI':'')),...end.summary.map(x=>node('p',x)))
+ if(end)$('summary').append(node('strong','Innings '+(end.innings||'')+' highlights'+(end.summary_source==='groq_selection'?' · AI':end.summary_source==='cached_order'?' · AI format':' · Ball data')),...end.summary.map(x=>node('p',x)))
 }
 function standings(items,seq){
  if(seq<boardSeq)return
@@ -109,7 +109,7 @@ function enrich(item){
  const e=history.find(x=>x.seq===item.ball_seq)
  if(item.summary)rememberSummary({...item,innings:e?.innings})
  if(e&&item.commentary_source!=='fallback')Object.assign(e,{commentary:item.commentary,commentary_source:item.commentary_source})
- if(e&&item.summary_source==='groq_selection')Object.assign(e,{summary:item.summary,summary_source:item.summary_source})
+ if(e&&['groq_selection','cached_order'].includes(item.summary_source))Object.assign(e,{summary:item.summary,summary_source:item.summary_source})
  if(!e&&item.ball_seq>cursor)pending.set(item.ball_seq,item)
 }
 function receive(e){

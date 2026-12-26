@@ -89,7 +89,7 @@ el('read').onclick=()=>speak(spokenAnswer)
 function rememberSummary(e){
  if(!e?.summary)return
  const seq=e.ball_seq??e.seq
- if(!lastSummary||seq>lastSummary.seq||(seq===lastSummary.seq&&e.summary_source==='groq_selection')){
+ if(!lastSummary||seq>lastSummary.seq||(seq===lastSummary.seq&&['groq_selection','cached_order'].includes(e.summary_source))){
   lastSummary={seq,summary:e.summary,summary_source:e.summary_source,innings:e.innings??lastSummary?.innings}
  }
 }

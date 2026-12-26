@@ -79,7 +79,7 @@ def send(db, secret, row, payload):
     try:
         webpush(subscription_info=json.loads(row["subscription"]), data=payload,
                 vapid_private_key=Vapid.from_pem(secret.encode()),
-                vapid_claims={"sub":"https://krikbuzz-live-nfux.onrender.com/"},
+                vapid_claims={"sub":"https://krikbuzz-live-nfux.onrender.com"},
                 timeout=5, ttl=60)
     except WebPushException as error:
         if error.response is not None and error.response.status_code in (404,410):

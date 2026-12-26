@@ -118,7 +118,8 @@ class Insights:
         self.queue = asyncio.Queue(32)
         self.cache = {}
         self.next_template = {}
-        self.next_summary = 0
+        self.next_summary = {}
+        self.summary_order = {}
         self.retry_after = 0
         self.slots = asyncio.Semaphore(4)
 
@@ -208,14 +209,20 @@ Example: "{result}! {batter} faces {bowler}." """
             result.update(commentary=template.format(result=key.capitalize() if template.startswith("{result}") else key,
                                                      bowler=event["bowler"], batter=event["batter"]),
                           commentary_source="groq_template")
-        if event["scoreboard"]["complete"] and time.monotonic() >= self.next_summary:
-            if self.settings.production:
-                self.next_summary = time.monotonic() + 3600
+        if event["scoreboard"]["complete"]:
             choices = highlights(event["scoreboard"])
-            picks = await self.choose("Choose three innings highlights including the final score at index zero",
-                                      {"choices":choices},3)
+            shape = (event["innings"], len(choices))
+            picks = None
+            if time.monotonic() >= self.next_summary.get(shape, 0):
+                picks = await self.choose("Choose three innings highlights including the final score at index zero",
+                                          {"choices":choices},3)
+                if self.settings.production:
+                    self.next_summary[shape] = time.monotonic() + (7200 if picks and 0 in picks else 120)
             if picks and 0 in picks:
+                self.summary_order[shape] = picks
                 result.update(summary=[choices[i] for i in picks],summary_source="groq_selection")
+            elif shape in self.summary_order and self.settings.production:
+                result.update(summary=[choices[i] for i in self.summary_order[shape]],summary_source="cached_order")
         return result
 
     async def run(self):
@@ -239,8 +246,8 @@ def recent_summaries(db, match):
             raise HTTPException(404, "Match not found")
         rows = c.execute("""SELECT b.payload, i.payload AS enriched FROM balls b
             LEFT JOIN insights i ON i.match_id=b.match_id AND i.seq=b.seq
-            WHERE b.match_id=? AND b.payload LIKE ?
-            ORDER BY b.seq DESC LIMIT 6""", (match, '%"summary":%')).fetchall()
+            WHERE b.match_id=? AND b.seq>(SELECT seq-1200 FROM matches WHERE id=?) AND b.payload LIKE ?
+            ORDER BY b.seq DESC LIMIT 6""", (match, match, '%"summary":%')).fetchall()
     items = []
     for row in rows:
         event = json.loads(row["payload"])
