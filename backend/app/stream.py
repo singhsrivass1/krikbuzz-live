@@ -119,6 +119,7 @@ class Hub:
             cursor = seq
 
     async def serve(self, ws: WebSocket, match, since):
+        """Missed balls first, then live ones. Without `since`, or with one that is still to come, live ones only."""
         # Register before reading the high-water mark. Overlap is safe because send skips duplicates.
         with self.subscribe(match) as queue:
             try:
@@ -126,15 +127,16 @@ class Hub:
             except KeyError:
                 through = None
             await ws.accept()
-            if through is None or since > through:
+            if through is None:
                 await ws.close(code=1008)
                 return
+            cursor = through if since is None else max(0, min(since, through))
 
             async def watch_disconnect():
                 while (await ws.receive())["type"] != "websocket.disconnect":
                     pass
 
-            sender = asyncio.create_task(self.send(ws, match, since, through, queue))
+            sender = asyncio.create_task(self.send(ws, match, cursor, through, queue))
             receiver = asyncio.create_task(watch_disconnect())
             try:
                 await asyncio.wait([sender, receiver], return_when=asyncio.FIRST_COMPLETED)

@@ -169,3 +169,18 @@ Claude wrote these changes and tests.
 - A spoken question, a wicket alert and the scorecard without a network, in a mobile browser.
 
 Found and fixed on the way: "Who is out?" listed the batters in batting order, not in the order they fell. "Mumbai ka best bowler kaun hai?" named the best bowler of the match, who was from Delhi. In a tab that wakes up, an old "Four!" could show for a moment. Long names were cut off on screens between 1,000 and 1,100 pixels.
+
+### Can it run on its own until 31 January?
+
+The free limits, checked against measured numbers:
+
+| Limit | Use | Safe because |
+|---|---|---|
+| Render: 750 hours a month | 744 in a month with 31 days | It is the only app that runs, and from 12 January it sleeps at night |
+| Neon: 100 compute hours, or 400 hours of play | Only while somebody is on the site | The match pauses after 15 quiet minutes |
+| Render: 5 GB of outgoing data a month | 84 MB to the database for a day of nonstop play, and 43 MB for each fan | The same pause |
+| Groq: 100 calls a day for each of three models | 1 per innings, 2 an hour for new lines, the rest for questions and chat | Rules answer the easy questions, and standard lines and highlights are ready without AI |
+
+One hole was left: a forgotten tab in the background kept the match running day and night, which would have used up the database hours in 17 days. Now the page hangs up after 30 minutes in the background and catches up when its fan returns.
+
+A WebSocket without `since`, or with one that is still to come, now gets the live balls only. Before, it got the whole history or was refused.

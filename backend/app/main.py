@@ -199,7 +199,7 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
         return get_matches(db)
 
     @app.get("/api/matches/{match_id}/balls", tags=["Match"])
-    async def balls(match_id: str, since: int = Query(0, ge=0)):
+    async def balls(match_id: str, since: int = 0):
         """Every ball after `since`, in order. 0 returns the whole history."""
         try:
             history, newest = await hub.history(match_id)
@@ -209,7 +209,7 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
         async def body():
             """{"balls": [...]}, sent in pieces so a long history never holds up the live feed."""
             before = '{"balls":['
-            async for page in history.pages(since, newest):
+            async for page in history.pages(max(0, since), newest):
                 yield before + ",".join(page)
                 before = ","
             yield "]}" if before == "," else before + "]}"
@@ -281,8 +281,7 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
         return insights.recent_summaries(db, match_id)
 
     @app.websocket("/ws")
-    async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80),
-                     since: int = Query(0, ge=0)):
+    async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80), since: int | None = None):
         selected = hub.relay.choose() if hub.relay else hub
         await selected.serve(ws, matchId, since)
 

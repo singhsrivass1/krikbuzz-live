@@ -6,19 +6,18 @@ import { $ } from "./dom.js";
 
 export function startListen() {
   const button = $("listen");
-  let listening = false;
   if (!window.speechSynthesis) {
     button.hidden = true;
     return;
   }
   button.addEventListener("click", () => {
-    listening = !listening;
-    button.setAttribute("aria-pressed", listening);
-    button.textContent = listening ? "Stop" : "Listen";
-    if (listening) speak(match.balls.at(-1)?.commentary ?? "Waiting for the next ball.");
+    match.listening = !match.listening;
+    button.setAttribute("aria-pressed", match.listening);
+    button.textContent = match.listening ? "Stop" : "Listen";
+    if (match.listening) speak(match.balls.at(-1)?.commentary ?? "Waiting for the next ball.");
     else speechSynthesis.cancel();
   });
-  on("ball", ({ ball, quiet }) => listening && !quiet && speak(ball.commentary));
+  on("ball", ({ ball, quiet }) => match.listening && !quiet && speak(ball.commentary));
 }
 
 export function startInstall() {

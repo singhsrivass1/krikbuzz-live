@@ -80,7 +80,7 @@ GitHub Actions runs all of them on every push: on Linux with Postgres and Redis,
 | `GET /api/matches` | Anyone | Scoreboard, newest `seq`, and `prediction_window`, the only over open for predictions |
 | `GET /api/matches/demo/balls?since=<seq>` | Anyone | Every ball after `seq`, in order. `since=0` returns the whole history |
 | `GET /api/matches/demo/scorecard` | Anyone | Everything the page needs to start: both innings in full, the last highlights, the leaderboard and the last 40 balls |
-| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Other message types: `chat`, and `summary` when the AI has picked the highlights of an innings. Close code 1013: reconnect with your last `seq`. 1008: unknown match or `seq` |
+| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Without `since`: live balls only. Other message types: `chat`, and `summary` when the AI has picked the highlights of an innings. Close code 1013: reconnect with your last `seq`. 1008: unknown match |
 | `POST /api/matches/demo/predictions` | Fan | `{innings, over, bucket}`. `over` counts from 0, like in every ball. 409 when locked or already picked |
 | `GET /api/matches/demo/predictions` | Fan | Your own newest predictions and their points |
 | `GET /api/matches/demo/leaderboard` | Anyone | Points in the current match. Until its first points, the final table of the match before |
@@ -141,4 +141,4 @@ Where AI is not used on purpose: scores, statistics, prediction points and the f
 Render runs one free web service in Singapore ([render.yaml](render.yaml)). The Postgres database is at Neon, in the same region and also free, and it has no end date. These settings are typed into Render and are never in this repository: `DATABASE_URL`, `GROQ_API_KEY`, and optionally `REDIS_URL`. Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Every setting is explained in [.env.example](.env.example).
 
 - The server visits its own address every 10 minutes, because Render stops free servers after 15 quiet minutes: round the clock until 12 January, then from 8 AM to midnight in India.
-- The match pauses when nobody has used the site for 15 minutes, and continues within 3 seconds of the next visit. Free database hours are limited, and this way they are only used while somebody is there.
+- The match pauses when nobody has used the site for 15 minutes, and continues within 3 seconds of the next visit. Free database hours are limited, and this way they are only used while somebody is there. A tab that was forgotten in the background hangs up after 30 minutes, and catches up when its fan returns.

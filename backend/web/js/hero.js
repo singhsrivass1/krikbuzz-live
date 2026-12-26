@@ -106,6 +106,7 @@ function drawStatus() {
   const { state, savedAt } = match, live = state === "live";
   $("status").dataset.state = state;
   $("status").textContent = live ? "Live" : STATES[state];
+  if (!live) document.title = "Krikbuzz Live"; // no old score in the tab
   const old = !live && savedAt && match.info;
   $("notice").hidden = !old;
   $("notice").textContent = old ? `Showing the score as of ${clock(savedAt)}. It updates by itself when you're back.` : "";

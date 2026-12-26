@@ -23,12 +23,21 @@ class StreamTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(app))
         self.db = app.state.db
 
-    def test_bad_cursor_and_match(self):
-        for params in ("matchId=demo&since=1", "matchId=unknown", "matchId=demo&since=-1"):
-            with self.assertRaises(WebSocketDisconnect) as caught:
-                with self.client.websocket_connect("/ws?" + params) as ws:
-                    ws.receive_json()
-            self.assertEqual(caught.exception.code, 1008)
+    def test_an_unknown_match_is_refused(self):
+        with self.assertRaises(WebSocketDisconnect) as caught:
+            with self.client.websocket_connect("/ws?matchId=unknown") as ws:
+                ws.receive_json()
+        self.assertEqual(caught.exception.code, 1008)
+
+    def test_where_a_fan_starts(self):
+        for _ in range(3):
+            append_ball(self.db)
+        starts = [("", 4), ("&since=1000000000000", 5),  # no `since`, or one that is still to come: live balls only
+                  ("&since=4", 5), ("&since=0", 1), ("&since=-1", 1)]
+        for live, (since, first) in enumerate(starts, start=4):
+            with self.subTest(since), self.client.websocket_connect("/ws?matchId=demo" + since) as ws:
+                self.client.portal.call(self.client.app.state.hub.deliver)
+                self.assertEqual([ws.receive_json()["seq"] for _ in range(first, live + 1)], list(range(first, live + 1)))
 
     def test_replay_then_concurrent_admin_deliveries(self):
         for _ in range(5):

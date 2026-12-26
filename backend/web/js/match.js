@@ -8,14 +8,15 @@ import { api, read, save } from "./api.js";
 const SAVED = "krikbuzz-last-match";
 const KEEP = 150; // balls kept for the commentary
 const TOO_LONG_AWAY = 60 * 60_000; // after an hour, start again from the current score instead of replaying it all
+const FORGOTTEN = 30 * 60_000; // after half an hour in the background, a tab hangs up
 
-export const match = { seq: 0, info: null, balls: [], state: "loading", savedAt: null };
+export const match = { seq: 0, info: null, balls: [], state: "loading", savedAt: null, listening: false };
 
 const listeners = {};
 export const on = (event, listener) => (listeners[event] ??= []).push(listener);
 const emit = (event, value) => (listeners[event] ?? []).forEach((listener) => listener(value));
 
-let socket, retryTimer, retries = 0, saveTimer, drawTimer, lastBallAt = 0;
+let socket, retryTimer, retries = 0, saveTimer, drawTimer, forgottenTimer, lastBallAt = 0;
 
 export function start() {
   const saved = read(SAVED); // shows a scorecard at once, also with no network
@@ -26,9 +27,29 @@ export function start() {
   addEventListener("online", reconnectNow);
   addEventListener("offline", () => { setState("offline"); socket?.close(); });
   document.addEventListener("visibilitychange", () => {
+    watchForForgottenTab();
     if (!document.hidden && match.state !== "live") reconnectNow();
   });
+  watchForForgottenTab(); // it may have been opened in the background
   load();
+}
+
+// A forgotten tab would keep the match running day and night, until the free database hours are used up.
+// When the fan comes back, the missed balls are replayed as after any lost connection.
+function watchForForgottenTab() {
+  clearInterval(forgottenTimer);
+  if (document.hidden) forgottenTimer = setInterval(() => {
+    if (match.listening) return; // somebody hears the commentary
+    hangUp();
+    setState("reconnecting");
+  }, FORGOTTEN);
+}
+
+function hangUp() {
+  clearTimeout(retryTimer);
+  const old = socket;
+  socket = null; // so that closing it doesn't start a new connection
+  old?.close();
 }
 
 function setState(state) {
@@ -79,10 +100,10 @@ function connect() {
     emit("connected");
   };
   mine.onmessage = (event) => mine === socket && receive(JSON.parse(event.data));
-  mine.onclose = (event) => {
+  mine.onclose = () => {
     if (mine !== socket) return;
     setState(navigator.onLine ? "reconnecting" : "offline");
-    retry(event.code === 1008 ? load : connect); // 1008: our seq means nothing to the server, start over
+    retry(connect);
   };
 }
 
@@ -112,7 +133,10 @@ function setSummary(summary) {
 }
 
 function addBall(ball) {
-  if (ball.seq <= match.seq) return; // already have it
+  if (ball.seq <= match.seq) { // the server never sends a ball twice, so it has started counting from 1 again
+    hangUp();
+    return load();
+  }
   if (ball.seq !== match.seq + 1) return socket.close(); // a gap: reconnect, and the server sends what is missing
   const burst = Date.now() - lastBallAt < 300; // missed balls arrive together
   lastBallAt = Date.now();
