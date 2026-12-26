@@ -7,6 +7,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
       postgres:
         image: postgres:16
         env:
@@ -33,6 +36,10 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
+      - name: Two independent servers and encrypted wicket notifications
+        run: python -m tests.bonus
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
       - name: Exercise 64 WebSocket clients against Postgres
         run: python -m tests.load_stream 64
       - name: Race predictions and verify 64 live leaderboard subscribers

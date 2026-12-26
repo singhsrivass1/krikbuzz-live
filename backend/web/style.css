@@ -134,3 +134,13 @@ canvas,.hero:after{width:100%;height:calc(100% - 50px)}
  .pulse{animation:score .38s ease-out}
  @keyframes score{from{color:#abf8d7;transform:translateY(-3px)}to{color:white;transform:none}}
 }
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.tools button{padding:0 14px;border:1px solid #ded9f4;color:#4b3897;background:white;border-radius:22px;font-size:13px}
+.tools button[aria-pressed=true]{background:#613ce3;color:white}
+#saved{font-size:12px;color:#59536c;margin-left:auto}
+#feedback:not(:empty){font-size:14px;color:#453194;margin-bottom:12px}
+#summary p{margin-top:5px}
+#summary button{display:block;font-size:13px;color:#453194;text-decoration:underline}
+@media(max-width:480px){.tools button{padding:0 10px}#saved{margin:0}}
+.speech{display:flex;justify-content:space-between;color:#533ab3;font-size:13px}
+.speech button[aria-pressed=true]{color:#a22a52}

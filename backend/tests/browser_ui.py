@@ -131,6 +131,27 @@ def exercise(server_url, engine):
                 deliver()
         expect(page.locator("#summary p")).to_have_count(3)
         expect(page.locator("#summary")).to_contain_text("AI")
+        if engine=="chromium":
+            page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
+            page.evaluate("""() => {
+              window.SpeechRecognition=class {start(){
+                this.onresult({results:[[{transcript:'What is the score?'}]]})
+                this.onend()
+              }}
+            }""")
+            page.click('[data-view=ask]')
+            page.click('#mic')
+            expect(page.locator('#answer')).to_contain_text('Ball #')
+            page.click('[data-view=card]')
+            saved=page.locator('#score').inner_text()
+            ctx.set_offline(True)
+            page.reload()
+            page.click('[data-view=card]')
+            expect(page.locator('#score')).to_have_text(saved)
+            expect(page.locator('#stats table')).to_be_visible()
+            expect(page.locator('#status')).to_have_text('Offline')
+            ctx.set_offline(False)
+            expect(page.locator('#status')).to_have_text('Live')
         assert not errors,errors
         print(engine,"auth, predictions, leaderboard, chat, Q&A, live score, replay, summary passed")
         browser.close()

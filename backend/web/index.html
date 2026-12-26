@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Krikbuzz Live · Match centre</title>
+<meta name="theme-color" content="#613ce3"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/stadium.js"></script>
+<script defer src="/extras.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -25,6 +27,7 @@
 </div>
 <div class="strip"><div id="recent"><span>This over</span><div id="balls" role="group" aria-label="Deliveries in this over"></div></div><div id="rate">CRR <strong id="crr">–</strong></div></div>
 </section>
+<div class="tools"><button id="voice" aria-pressed="false">Listen</button><button id="alerts" aria-pressed="false">Wicket alerts</button><button id="install" hidden>Install app</button><span id="saved"></span></div><p id="feedback" role="status"></p>
 <div id="notice" role="status"></div>
 <div class="columns">
 <section class="panel content">
@@ -53,6 +56,7 @@
 <h2><b data-icon="stars"></b>Ask the match</h2>
 <div id="prompts"><button>Top scorer?</button><button>Run rate?</button><button>Wickets lost?</button></div>
 <form id="question"><input aria-label="Ask a question" placeholder="Ask about this innings…" maxlength="300" required><button class="primary" aria-label="Send question" data-icon="arrow"></button></form>
+<div class="speech"><button id="mic" aria-pressed="false">Ask by voice</button><button id="read" hidden>Read answer</button></div>
 <p id="answer" role="status"></p>
 </section>
 </aside>

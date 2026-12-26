@@ -84,9 +84,9 @@ function renderFeed(){
   return row
  })
  $('rows').replaceChildren(...(rows.length?rows:[node('p',highlights?'No recent boundaries or wickets.':'Waiting for the first ball…')]))
- const end=history.findLast(e=>e.summary&&e.cycle===score.cycle)
+ const end=lastSummary
  $('summary').replaceChildren()
- if(end)$('summary').append(node('strong','Innings highlights'+(end.summary_source==='groq_selection'?' · AI':'')),...end.summary.map(x=>node('p',x)))
+ if(end)$('summary').append(node('strong','Innings '+(end.innings||'')+' highlights'+(end.summary_source==='groq_selection'?' · AI':'')),...end.summary.map(x=>node('p',x)))
 }
 function standings(items,seq){
  if(seq<boardSeq)return
@@ -107,22 +107,24 @@ function mergeChat(items){
 }
 function enrich(item){
  const e=history.find(x=>x.seq===item.ball_seq)
+ if(item.summary)rememberSummary({...item,innings:e?.innings})
  if(e&&item.commentary_source!=='fallback')Object.assign(e,{commentary:item.commentary,commentary_source:item.commentary_source})
  if(e&&item.summary_source==='groq_selection')Object.assign(e,{summary:item.summary,summary_source:item.summary_source})
  if(!e&&item.ball_seq>cursor)pending.set(item.ball_seq,item)
 }
 function receive(e){
  if(e.type==='chat')return mergeChat([e])
- if(e.type==='insight'){enrich(e);renderFeed();return}
+ if(e.type==='insight'){enrich(e);renderFeed();saveMatch();return}
  if(e.type!=='ball'||e.seq<=cursor)return
  if(e.seq!==cursor+1){socket.close();return}
  cursor=e.seq
+ rememberSummary(e);announce(e)
  history.push(e)
  if(history.length>60)history.shift()
  if(pending.has(cursor)){enrich(pending.get(cursor));pending.delete(cursor)}
  score=e.scoreboard;target=e.prediction_window
  if(e.leaderboard)standings(e.leaderboard,cursor)
- renderScore()
+ renderScore();saveMatch()
 }
 function status(text){
  $('status').textContent=text
@@ -130,36 +132,41 @@ function status(text){
 }
 async function connect(){
  try{
-  if(!score){
+  {
    const match=(await api('/api/matches')).find(m=>m.id==='demo')
    if(!match)throw new Error('Demo unavailable')
-   score=match.scoreboard;target=match.prediction_window;cursor=Math.max(0,match.seq-40)
+   liveAfter=match.seq
+   if(cursor>match.seq){cursor=0;history=[];lastSummary=null;pending.clear();boardSeq=-1}
+   if(!score){
+    score=match.scoreboard;target=match.prediction_window;cursor=Math.max(0,match.seq-40)
+   }
    renderScore()
   }
   const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?matchId=demo&since='+cursor)
   socket=ws
   ws.onmessage=event=>{if(ws===socket)receive(JSON.parse(event.data))}
   ws.onopen=async()=>{
-   status('Live');delay=500;$('notice').textContent=''
-   const from=Math.max(0,cursor-60)
+   el('saved').textContent='';status('Live');delay=500;$('notice').textContent=''
+   const from=Math.max(0,liveAfter-60)
    const sync=await Promise.allSettled([
+    api(path+'/summaries').then(d=>{d.summaries.forEach(rememberSummary);renderFeed();saveMatch()}),
     api(path+'/chat?limit=100').then(d=>mergeChat(d.messages)),
     api(path+'/leaderboard').then(d=>standings(d.leaderboard,d.seq)),
-    api(path+'/insights?since='+from).then(d=>{d.insights.forEach(enrich);renderFeed()})
+    api(path+'/insights?since='+from).then(d=>{d.insights.forEach(enrich);renderFeed();saveMatch()})
    ])
    if(ws===socket&&sync.some(d=>d.status==='rejected'))$('notice').textContent='Some match details are unavailable. Refresh to retry.'
   }
   ws.onclose=event=>{
    if(ws!==socket)return
-   if(event.code===1008){score=null;cursor=0;history=[];messages=[];boardSeq=-1;pending.clear()}
+   if(event.code===1008){lastSummary=null;score=null;cursor=0;history=[];messages=[];boardSeq=-1;pending.clear()}
    retry()
   }
  }catch{retry()}
 }
 function retry(){
- status('Retrying')
- $('notice').textContent='Connection lost. Reconnecting from the last delivery…'
- setTimeout(connect,delay);delay=Math.min(delay*2,8000)
+ status(navigator.onLine?'Retrying':'Offline')
+ $('notice').textContent=score?'Showing the last saved score. Reconnecting…':'Waiting for a connection…'
+ clearTimeout(retryTimer);retryTimer=setTimeout(connect,delay);delay=Math.min(delay*2,8000)
 }
 function renderPrediction(){
  if(!target)return
@@ -254,12 +261,19 @@ $('question').onsubmit=async e=>{
  e.preventDefault()
  const [input,button]=e.target.elements
  if(button.disabled)return
+ const readBack=voiceQuestion;voiceQuestion=false;$('read').hidden=true;$('mic').disabled=true
  button.disabled=true;$('answer').textContent='Checking match data…'
  try{
   const data=await api(path+'/ask',{question:input.value})
+  spokenAnswer=data.answer
+  $('read').hidden=!window.speechSynthesis
+  if(readBack)speak(data.answer)
   $('answer').textContent=data.answer+(data.source==='refusal'?'':' · Ball #'+data.seq+(data.source==='groq'?' · AI selection':' · Ball data'))
  }catch(err){$('answer').textContent=err.message}
- finally{button.disabled=false}
+ finally{button.disabled=false;$('mic').disabled=false}
 }
 for(const b of $('prompts').children)b.onclick=()=>{$('question').elements[0].value=b.textContent;$('question').requestSubmit()}
-setUser(session);connect()
+let retryTimer
+addEventListener('offline',()=>{socket?.close();status('Offline');$('notice').textContent='Offline · Showing the last saved score.'})
+addEventListener('online',()=>{clearTimeout(retryTimer);if(!socket||socket.readyState>=2)connect()})
+restoreMatch();setUser(session);connect()

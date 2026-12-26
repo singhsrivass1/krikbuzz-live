@@ -3,6 +3,8 @@ import sqlite3
 from contextlib import closing, contextmanager
 
 SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS push_config (id INTEGER PRIMARY KEY, secret TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS push_devices (id TEXT PRIMARY KEY, owner TEXT NOT NULL, subscription TEXT NOT NULL)",
     """CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
         password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('fan','admin'))
@@ -95,5 +97,5 @@ class Database:
                 conn.execute(statement)
             if conn.postgres:
                 # Supabase Data API roles must not be able to read password hashes or write scores.
-                for table in ("users", "matches", "balls", "predictions", "chat_messages", "chat_slots", "insights"):
+                for table in ("users", "matches", "balls", "predictions", "chat_messages", "chat_slots", "insights", "push_devices", "push_config"):
                     conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")

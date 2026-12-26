@@ -230,3 +230,22 @@ Example: "{result}! {batter} faces {bowler}." """
                 logging.exception("Insight worker failed for seq %s",event["seq"])
             finally:
                 self.queue.task_done()
+
+
+def recent_summaries(db, match):
+    """Bounded scan of recent innings, independent of the client's 60-ball feed."""
+    with db.transaction() as c:
+        if not c.execute("SELECT seq FROM matches WHERE id=?", (match,)).fetchone():
+            raise HTTPException(404, "Match not found")
+        rows = c.execute("""SELECT b.payload, i.payload AS enriched FROM balls b
+            LEFT JOIN insights i ON i.match_id=b.match_id AND i.seq=b.seq
+            WHERE b.match_id=? AND b.payload LIKE ?
+            ORDER BY b.seq DESC LIMIT 6""", (match, '%"summary":%')).fetchall()
+    items = []
+    for row in rows:
+        event = json.loads(row["payload"])
+        data = json.loads(row["enriched"]) if row["enriched"] else event
+        if data.get("summary"):
+            items.append(dict(ball_seq=event["seq"], innings=event["innings"], cycle=event["cycle"],
+                              summary=data["summary"], summary_source=data["summary_source"]))
+    return {"summaries": items}

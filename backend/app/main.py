@@ -3,7 +3,8 @@ import os
 from collections import deque
 import time
 import httpx
-from . import chat, insights
+from . import chat, insights, push
+from .relay import Relay
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -104,12 +105,21 @@ def create_app(settings=None, *, moderation_transport=None):
         if settings.production and until.isascii() and until.isdigit() and len(until) <= 11 and 0 < int(until) - time.time() <= 900:
             await release_check(db, settings, app.state.ai)
         hub.enrich = app.state.editor.enqueue
+        app.state.secret, app.state.public = await asyncio.to_thread(push.keypair, db)
+        hub.wickets = asyncio.Queue(32)
+        notifier = asyncio.create_task(push.dispatch(db, app.state.secret, hub.wickets))
+        if hub_url := os.getenv("REDIS_URL"):
+            Relay(hub_url, hub).start()
         worker = asyncio.create_task(app.state.editor.run())
         task = asyncio.create_task(run_simulator()) if settings.simulator_enabled else None
         try:
             yield
         finally:
             hub.enrich = None
+            if hub.relay:
+                await hub.relay.close()
+            notifier.cancel()
+            await asyncio.gather(notifier, return_exceptions=True)
             worker.cancel()
             await asyncio.gather(worker, return_exceptions=True)
             await app.state.ai.aclose()
@@ -124,12 +134,25 @@ def create_app(settings=None, *, moderation_transport=None):
 
     app = FastAPI(title="Krikbuzz Live", version="0.1.0", lifespan=lifespan)
     app.state.db = db
+    app.state.hub = hub
     bearer = HTTPBearer(auto_error=False)
 
     def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         if credentials is None:
             raise HTTPException(401, "Bearer token required", headers={"WWW-Authenticate": "Bearer"})
         return authenticated_user(db, settings.jwt_secret, credentials.credentials)
+
+    @app.get("/api/push/key")
+    def push_key():
+        return {"key":app.state.public}
+
+    @app.post("/api/push")
+    def register_push(body: push.Subscription, user=Depends(current_user)):
+        return push.subscribe(db,user["id"],body)
+
+    @app.delete("/api/push/{identifier}")
+    def cancel_push(identifier: str, user=Depends(current_user)):
+        return push.remove(db,user["id"],identifier)
 
     @app.get("/api/clock")
     async def clock():
@@ -204,6 +227,10 @@ def create_app(settings=None, *, moderation_transport=None):
     async def ask(match_id: str, body: insights.Question):
         return await app.state.editor.ask(match_id, body.question)
 
+    @app.get("/api/matches/{match_id}/summaries")
+    def summaries(match_id: str):
+        return insights.recent_summaries(db, match_id)
+
     @app.get("/api/matches/{match_id}/insights")
     def enrichment(match_id: str, since: int = Query(0, ge=0, le=2**63-1),
                    limit: int = Query(100, ge=1, le=200)):
@@ -212,7 +239,8 @@ def create_app(settings=None, *, moderation_transport=None):
     @app.websocket("/ws")
     async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80),
                      since: int = Query(0, ge=0)):
-        await hub.serve(ws, matchId, since)
+        selected = hub.relay.choose() if hub.relay else hub
+        await selected.serve(ws, matchId, since)
 
     from pathlib import Path
     from fastapi.staticfiles import StaticFiles

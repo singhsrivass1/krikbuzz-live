@@ -29,6 +29,7 @@ class Hub:
     def __init__(self, db):
         self.db = db
         self.enrich = None
+        self.relay = self.wickets = None
         self.listeners = defaultdict(set)
         self.chat_writer = asyncio.Lock()
         self.writer = asyncio.Lock()
@@ -55,6 +56,13 @@ class Hub:
     def publish(self, event):
         if self.enrich and event.get("type") == "ball":
             self.enrich(event)
+        if self.wickets is not None and event.get("wicket") and event["matchId"] == "demo" and not self.wickets.full():
+            self.wickets.put_nowait(event)
+        self.fanout(event)
+        if self.relay:
+            self.relay.broadcast(event)
+
+    def fanout(self, event):
         payload = json.dumps(event)
         for queue in self.listeners.get(event["matchId"], ()):
             if queue.full():
