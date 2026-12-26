@@ -33,7 +33,7 @@ Every ball has a sequence number, `seq`, that only goes up, also when a new matc
 The server first adds the fan to the live list, and then reads which ball is the newest. A new ball is therefore in the missed balls, in the fan's live queue, or in both. The missed balls are sent first, in order. Then the queue is sent, and every ball the fan already has is skipped. So nothing is lost and nothing comes twice.
 
 - **Fan too slow:** when 128 messages are waiting, the server drops them and closes with code 1013. The page reconnects from its last `seq`.
-- **Fan away for hours:** all balls are kept, so all of them are sent.
+- **Fan away for hours:** all balls are kept, so a client that asks for them gets all of them. Our own page starts from the current score when it missed more than 1,500 balls, about an hour of play.
 - **Server restarted:** the history is read back from Postgres before the first fan is served.
 
 ## The ball history in memory
@@ -99,7 +99,7 @@ Measured with this code on a test machine:
 | Memory | About 40 KB per fan |
 | A tenth of a core (Render's free plan) | 1,000 fans get each ball within 0.3 s. At 1,500 it takes up to 2.2 s |
 
-1. **CPU for sending breaks first.** One Python process uses one core. 100,000 fans need about 5.5 seconds of CPU per ball, and there is one second. So at least 6 to 10 processes behind a load balancer, connected through Redis. The database does not notice: it gets one write per ball, however many fans there are, and replays come from memory.
+1. **CPU for sending breaks first.** One Python process uses one core. 100,000 fans need about 5.5 seconds of CPU per ball, and there is one second. So at least 6 to 10 processes behind a load balancer, connected through Redis. The database does not notice: it gets two small writes per ball (the ball, then its AI text), however many fans there are, and replays come from memory.
 2. **Then the prediction lock.** All predictions for a match go through one row lock, one after the other. Tens of thousands in one over would need a queue that saves them in batches before the over starts.
 3. **Then the network.** 1.1 KB per ball to 100,000 fans is 110 MB every 2.5 seconds. Smaller messages would come next.
 4. **Reconnect storms.** After a network failure everyone returns at once. The page already waits a random time that grows with each failed try.
@@ -116,7 +116,7 @@ The same tests before and after, with the server limited to a tenth of a CPU cor
 
 ## Trade-offs
 
-- **SQL in threads, not an async driver.** The code is easier to read and test. There is only one write per ball, so it is fast enough.
+- **SQL in threads, not an async driver.** The code is easier to read and test. There are only two small writes per ball, so it is fast enough.
 - **The full history is kept.** The brief asks for every ball after `seq`. A ball takes 1.4 KB in Postgres, so a match that ran day and night would add 50 MB a day. The pause keeps that small.
 - **Chat stays open without AI.** A cleverly worded insult could get through while no AI answers. Closing the chat for every fan would be worse.
 - **Sign-in tokens live in the browser's session storage.** They are gone when the tab closes. The page never inserts text from fans as HTML.

@@ -124,7 +124,7 @@ function receive(e){
  if(pending.has(cursor)){enrich(pending.get(cursor));pending.delete(cursor)}
  score=e.scoreboard;target=e.prediction_window
  if(e.leaderboard)standings(e.leaderboard,cursor)
- renderScore();saveMatch()
+ if(cursor>=liveAfter){renderScore();saveMatch()} // missed balls arrive in a burst: draw once, at the end
 }
 function status(text){
  $('status').textContent=text
@@ -136,7 +136,8 @@ async function connect(){
    const match=(await api('/api/matches')).find(m=>m.id==='demo')
    if(!match)throw new Error('Demo unavailable')
    liveAfter=match.seq
-   if(cursor>match.seq){cursor=0;history=[];lastSummary=null;pending.clear();boardSeq=-1}
+   // Away for more than an hour of play, or the match was reset: start from the current score.
+   if(cursor>match.seq||match.seq-cursor>1500){score=null;history=[];lastSummary=null;pending.clear();boardSeq=-1}
    if(!score){
     score=match.scoreboard;target=match.prediction_window;cursor=Math.max(0,match.seq-40)
    }
