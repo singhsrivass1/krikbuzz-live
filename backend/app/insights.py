@@ -1,4 +1,4 @@
-"""The connection to the AI, "Ask the match", and the innings highlights.
+"""Answers for "Ask the match", and the highlights of a finished innings.
 
 In this file the AI only makes choices: which statistics answer a question, and which three facts
 sum up an innings. Code works out every sentence from the stored balls.
@@ -6,13 +6,12 @@ sum up an innings. Code works out every sentence from the stored balls.
 import asyncio
 import json
 import logging
-import time
 
-import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import questions
+from .ai import SMALL
 from .stats import summary_of
 
 REFUSAL = "I can't answer that from the stored match data."
@@ -28,41 +27,10 @@ class Question(BaseModel):
 
 
 class Insights:
-    def __init__(self, db, settings, client, stories, publish):
-        self.db, self.settings, self.client, self.stories, self.publish = db, settings, client, stories, publish
-        self.retry_after = 0
-        self.slots = asyncio.Semaphore(4)
+    def __init__(self, db, ai, stories, publish):
+        self.db, self.ai, self.stories, self.publish = db, ai, stories, publish
         self.understood = {}   # question -> a task that finds the statistics for it, so a popular question costs one AI call
-        self.innings = asyncio.Queue(32)
-        self.order = {}        # kind of innings -> the highlights the AI picked last
-        self.next_order = {}
-
-    async def request(self, instruction, facts, seconds=3, **options):
-        """One AI call. Returns the JSON object it answered with, or None: every feature has a plan B."""
-        if not self.settings.groq_key or time.monotonic() < self.retry_after:
-            return None
-        try:
-            async with asyncio.timeout(seconds), self.slots:
-                r = await self.client.post("https://api.groq.com/openai/v1/chat/completions", timeout=seconds,
-                    headers={"Authorization": "Bearer " + self.settings.groq_key},
-                    json={"model": self.settings.insight_model,
-                          **({"reasoning_effort": "low", "include_reasoning": False}
-                             if self.settings.insight_model.startswith("openai/gpt-oss-") else {}),
-                          "max_completion_tokens": 768, "response_format": {"type": "json_object"}, **options,
-                          "messages": [{"role": "system", "content": "Act as a cricket editor. " + instruction},
-                                       {"role": "user", "content": json.dumps(facts)}]})
-                if r.is_error:
-                    logging.warning("Groq insights HTTP %s", r.status_code)
-                if r.status_code == 429:
-                    self.retry_after = time.monotonic() + 60
-                r.raise_for_status()
-                choice = r.json()["choices"][0]
-                if choice["finish_reason"] == "stop":
-                    answer = json.loads(choice["message"]["content"])
-                    return answer if isinstance(answer, dict) else None
-        except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError, IndexError):
-            pass
-        return None
+        self.innings = asyncio.Queue(32)  # finished innings that wait for the AI's choice
 
     # ---- Ask the match ----
 
@@ -91,39 +59,23 @@ class Insights:
 
     async def pick_lookups(self, question, story):
         """The AI picks from the list of statistics. It sees the question, but never the score."""
-        reply = await self.request(questions.PICK, {"lookups": questions.catalogue(), "players": story.players(),
-                                                    "question": question}, temperature=0)
+        reply = await self.ai.ask(questions.PICK, {"lookups": questions.catalogue(), "players": story.players(),
+                                                   "question": question}, temperature=0)
         return None if reply is None else questions.clean(reply.get("lookups"), story)
 
     # ---- highlights at the end of an innings ----
 
     def innings_over(self, ball):
-        if self.settings.groq_key and not self.innings.full():
+        if not self.innings.full():
             self.innings.put_nowait(ball)
 
-    async def pick_highlights(self, facts):
-        reply = await self.request(HIGHLIGHTS, {"sentences": dict(enumerate(facts))})
+    async def sum_up(self, facts):
+        """The three facts that the AI picks, or None to keep the standard ones."""
+        reply = await self.ai.ask(HIGHLIGHTS, {"sentences": dict(enumerate(facts))}, models=(SMALL,), seconds=10)
         picks = reply and reply.get("picks")
         if (isinstance(picks, list) and len(picks) == 3 and all(type(n) is int and 0 <= n < len(facts) for n in picks)
                 and len(set(picks)) == 3 and 0 in picks):
-            return picks
-        return None
-
-    async def sum_up(self, ball):
-        """The AI's highlights for a finished innings, or None to keep the standard ones.
-
-        Free AI calls are few, so on the live site it chooses once an hour for each kind of innings,
-        and that choice is used for the innings in between."""
-        facts = ball["highlights"]
-        kind, source = (ball["innings"], len(facts)), "cached_order"
-        if time.monotonic() >= self.next_order.get(kind, 0):
-            picks = await self.pick_highlights(facts)
-            if self.settings.production:
-                self.next_order[kind] = time.monotonic() + (3600 if picks else 600)
-            if picks:
-                self.order[kind], source = picks, "groq_selection"
-        if source == "groq_selection" or (kind in self.order and self.settings.production):
-            return {"summary": [facts[n] for n in self.order[kind]], "summary_source": source}
+            return {"summary": [facts[n] for n in picks], "summary_source": "groq_selection"}
         return None
 
     async def run(self):
@@ -131,7 +83,7 @@ class Insights:
         while True:
             ball = await self.innings.get()
             try:
-                if picked := await self.sum_up(ball):
+                if picked := await self.sum_up(ball["highlights"]):
                     await asyncio.to_thread(save_summary, self.db, ball, picked)
                     self.publish(summary_of(ball, picked))
             except Exception:

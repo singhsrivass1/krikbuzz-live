@@ -11,8 +11,6 @@ class Settings:
     simulator_enabled: bool = True
     ball_interval: float = 2.5
     groq_key: str = field(default="", repr=False)
-    insight_model: str = "openai/gpt-oss-20b"
-    moderation_model: str = "openai/gpt-oss-20b"
     admin_email: str = ""
     admin_password: str = ""
     demo_logins: bool = False
@@ -40,8 +38,6 @@ class Settings:
                    simulator_enabled=os.getenv("SIMULATOR_ENABLED", "true").lower() == "true",
                    ball_interval=interval, admin_email=os.getenv("ADMIN_EMAIL", ""),
                    groq_key=os.getenv("GROQ_API_KEY", "").strip(),
-                   insight_model=os.getenv("INSIGHT_MODEL", cls.insight_model),
-                   moderation_model=os.getenv("MODERATION_MODEL", cls.moderation_model),
                    admin_password=os.getenv("ADMIN_PASSWORD", ""),
                    demo_logins=os.getenv("DEMO_LOGINS", "true").lower() == "true",
                    pause_minutes=float(os.getenv("PAUSE_MINUTES", "15")),

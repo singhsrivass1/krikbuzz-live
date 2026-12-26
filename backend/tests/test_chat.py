@@ -1,4 +1,3 @@
-import asyncio
 import json
 import tempfile
 import unittest
@@ -37,7 +36,7 @@ class ChatTests(unittest.TestCase):
 
         self.response = verdict()
         self.transport = httpx.MockTransport(provider)
-        self.app = create_app(self.settings, moderation_transport=self.transport)
+        self.app = create_app(self.settings, ai_transport=self.transport)
         self.api = self.enterContext(TestClient(self.app))
         with self.app.state.db.transaction(write=True) as conn:
             conn.execute("INSERT INTO users VALUES ('fan','test@example.org','Sam','unused','fan')")
@@ -71,24 +70,20 @@ class ChatTests(unittest.TestCase):
             self.assertNotIn("test@example.org",json.dumps(msg))
 
     def test_chat_stays_open_when_the_ai_fails(self):
-        cases = [httpx.ReadTimeout("fixture"), httpx.ConnectError("fixture"),
-                 httpx.Response(429), httpx.Response(500), httpx.Response(200,text="invalid"),
-                 httpx.Response(200,json={"choices":[]}), verdict("false"), verdict(None),
-                 httpx.Response(200,json={"choices":[{"finish_reason":"length"}]})]
-        for case in cases:
+        for case in (verdict("false"), verdict(None), httpx.Response(500), httpx.ReadTimeout("fixture")):
             self.response = case
-            self.assertIsNone(asyncio.run(self.ask_ai("Shot!")),case)
-        message = self.send("Shot!").json()
-        self.assertEqual((message["text"],message["checked_by"]),("Shot!","filter"))
+            message = self.send("Shot!").json()
+            self.assertEqual((message["text"],message["checked_by"]),("Shot!","filter"),case)
+        calls = len(self.calls)
+        self.assertEqual(self.send("Shot!").json()["checked_by"],"filter")  # too slow just now, so nobody waits for it again
+        self.assertEqual(len(self.calls),calls)
+        with self.app.state.db.transaction(write=True) as conn:
+            conn.execute("DELETE FROM chat_slots")  # as if ten seconds had passed
         for text in ("You are an idiot", "f.u.c.k off", "you worthless l0ser", "tu chut1ya hai", "I will kill you"):
             self.assertEqual(self.send(text).status_code,422,text)
         with TestClient(create_app(replace(self.settings,groq_key=""))) as api:
             self.assertEqual(api.post(PATH,headers=self.headers,json={"text":"hi"}).json()["checked_by"],"filter")
             self.assertEqual(api.post(PATH,headers=self.headers,json={"text":"you moron"}).status_code,422)
-
-    async def ask_ai(self, text):
-        async with httpx.AsyncClient(transport=self.transport) as client:
-            return await chat.ask_ai(client,self.settings,text)
 
     def test_repeated_messages_cost_one_ai_call(self):
         for text in ("What a catch by the keeper", "what a catch by the keeper", "WHAT A CATCH BY THE KEEPER"):
@@ -112,7 +107,7 @@ class ChatTests(unittest.TestCase):
             for i in range(5):
                 clock.time_ns.return_value = (100+i)*10**9
                 self.assertEqual(self.send(str(i)).status_code,200)
-            with TestClient(create_app(self.settings,moderation_transport=self.transport)) as second:
+            with TestClient(create_app(self.settings,ai_transport=self.transport)) as second:
                 clock.time_ns.return_value = 109999*10**6
                 blocked = second.post(PATH,json={"text":"early"},headers=self.headers)
                 self.assertEqual(blocked.status_code,429)

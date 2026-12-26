@@ -1,6 +1,4 @@
-"""The AI's commentary: nothing invented, nothing late, and always a plan B."""
-import asyncio
-import json
+"""The AI's commentary: nothing invented, nothing late, and good lines from the first ball on."""
 import random
 import tempfile
 import time
@@ -11,39 +9,31 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app import commentary
-from app.commentary import ENOUGH, FULL, KINDS, STANDARD, Commentary, fits, kind_of
+from app.commentary import KINDS, PICKED, PLENTY, WRITER, Commentary, blank, example, fill, fits, kind_of, moment
 from app.config import Settings
-from app.cricket import TEAMS, initial_state, sample_delivery, transition
+from app.cricket import CATCHES, TEAMS, ZONES, initial_state, sample_delivery, transition
 from app.main import create_app
 from app.store import append_ball
 from tests.fake_ai import FakeAI
 
-GOOD_FOURS = ["{batter} cracks {bowler} through {zone} for four!", "Crisp and clean, {batter} sends {bowler} away for four.",
-              "{bowler} bowls, {batter} smacks it past {zone} to the boundary!"]
 
-
-def a_ball(**delivery):
-    return transition(initial_state(), **delivery)[1]
+def a_ball(state=None, **delivery):
+    return transition(state or initial_state(), **delivery)[1]
 
 
 class CheckTests(unittest.TestCase):
-    def test_our_own_lines_pass_and_every_kind_has_one_without_a_place(self):
-        for kind, lines in STANDARD.items():
+    def test_the_picked_lines_are_complete(self):
+        self.assertEqual(set(PICKED), set(KINDS))
+        for kind, lines in PICKED.items():
             self.assertEqual([line for line in lines if not fits(line, kind)], [])
-            self.assertTrue(any("{zone}" not in line for line in lines) or kind == "caught", kind)
+            self.assertEqual(len(lines), len(set(lines)))
+            if kind != "caught":  # a ball can come without a place, but a catch never does
+                self.assertTrue(any("{place}" not in line for line in lines), kind)
 
-    def test_lively_lines_are_accepted(self):
+    def test_new_mixtures_of_the_picked_words_are_accepted(self):
         for kind, line in (
-            ("dot", "{bowler} keeps it tight, and {batter} plays it back to {zone} for no run."),
-            ("one", "Soft hands from {batter}, a quick single off {bowler} to {zone}."),
-            ("two", "{batter} places {bowler} past {zone} and they hustle back for two."),
-            ("three", "{batter} steers {bowler} past {zone} and they run hard for three."),
-            ("four", "What a shot! {batter} cracks {bowler} through {zone}, four all the way."),
-            ("six", "{batter} blasts {bowler} over {zone}, and it sails away for six!"),
-            ("caught", "Gone! {batter} lifts it to {zone}, a safe catch, and {bowler} has the wicket."),
-            ("bowled", "{bowler} steams in and knocks the stumps back, {batter} is gone!"),
-            ("wide", "{bowler} sends it down wide, and {batter} lets it go for an extra run."),
-            ("no_ball", "{bowler} gives away a no-ball, and {batter} collects an extra run."),
+            ("four", "Four! {batter} beats the field at {place}, four runs off {bowler}."),
+            ("one", "{batter} works {bowler} to {place} for a single."),
         ):
             self.assertTrue(fits(line, kind), line)
 
@@ -54,136 +44,204 @@ class CheckTests(unittest.TestCase):
             ("another ball", "four", "Another four! {batter} takes on {bowler} again."),
             ("the match", "four", "{batter} wins it for the team, four off {bowler}!"),
             ("a delivery", "dot", "{bowler} lands a yorker and {batter} gets no run."),
-            ("a shot", "four", "{batter} pulls {bowler} to {zone} for four."),
+            ("a shot", "four", "{batter} pulls {bowler} to {place} for four."),
             ("the crowd", "six", "The crowd loves it, {batter} hits {bowler} for six!"),
             ("a real name", "four", "Virat sends it for four, {batter} off {bowler}."),
-            ("the wrong result", "four", "{batter} launches {bowler} over {zone} for six!"),
-            ("no result", "four", "{batter} meets {bowler} with a lovely shot."),
+            ("the wrong result", "four", "{batter} sends {bowler} over {place} for six!"),
+            ("no result", "four", "{batter} beats the field at {place} off {bowler}."),
             ("two results", "one", "{batter} takes a single off {bowler}, no, that is four!"),
             ("a wicket that never fell", "dot", "{batter} is out, no run off {bowler}."),
-            ("swapped roles", "four", "{bowler} hits {batter} through {zone} for four!"),
-            ("swapped roles", "dot", "{batter} runs in to {bowler}, no run."),
-            ("the bowler is out", "bowled", "Bowled! {bowler} is gone, great work by {batter}."),
-            ("a place for a wide", "wide", "{bowler} sends it wide of {batter} to {zone}."),
-            ("a place without a direction", "four", "{batter} hits {bowler} for four, {zone}!"),
-            ("clumsy with long-off", "four", "{batter} hits it to {zone} off {bowler} for four."),
+            ("swapped names", "four", "{bowler} beats the field at {place}, four runs off {batter}."),
+            ("swapped names", "bowled", "The bails are off! {batter} has bowled {bowler}."),
+            ("a place for a wide", "wide", "{bowler} sends it wide of {batter} to {place}."),
+            ("clumsy next to the place", "four", "{batter} hits it to {place} off {bowler} for four."),
             ("a missing name", "four", "{batter} finds the boundary with a lovely shot."),
-            ("a name twice", "four", "{batter} hits {bowler} for four, great shot by {batter}."),
+            ("a name twice", "four", "{batter} beats the field at {place}, four runs for {batter}."),
             ("an unknown blank", "four", "{batter} hits {bowler} for four past {umpire}."),
             ("code", "four", "{batter.__class__} hits {bowler} for four."),
-            ("a second line", "four", "{batter} hits {bowler} for four.\nGreat shot."),
+            ("a loose bracket", "four", "{batter}} beats the field at {place}, four runs off {bowler}."),
+            ("a second line", "four", "{batter} beats the field at {place}, four\nruns off {bowler}."),
             ("another language", "four", "{batter} ne {bowler} ko four maara, kya shot hai!"),
-            ("not text", "four", ["{batter} hits {bowler} for four."]),
-            ("far too long", "four", "{batter} hits {bowler} for four, " + "and it goes " * 12),
+            ("far too long", "four", "{batter} beats the field at {place}, four runs off {bowler}" + ", four runs" * 9),
+            # These came from a real model, and were on the live site for a day.
+            ("clumsy", "dot", "Dot ball, {bowler} gives {batter} nothing over."),
+            ("clumsy", "one", "{batter} launches a single to {place} as {bowler} steams."),
+            ("clumsy", "two", "{batter} hits to {place} and {bowler} bowls, couple runs reach."),
         ):
-            with self.subTest(reason):
+            with self.subTest(reason, line=line):
                 self.assertFalse(fits(line, kind))
+
+    def test_names_and_places_become_blanks(self):
+        ball = {"batter": "Dev Shah", "bowler": "Ved Singh", "place": "mid-wicket"}
+        self.assertEqual(blank("Mid\u2011wicket is where Dev Shah finds the gap, four off Ved Singh.", ball),
+                         "{place} is where {batter} finds the gap, four off {bowler}.")
+        self.assertEqual(fill("That's four! {place} is where {batter} beats {bowler}.", "Dev Shah", "Ved Singh", "mid-wicket"),
+                         "That's four! Mid-wicket is where Dev Shah beats Ved Singh.")
+        self.assertEqual(blank(None, ball), "None")
 
     def test_every_ball_of_a_long_match_is_described(self):
         random.seed(8)
         state, writer, seen = initial_state(), Commentary(), set()
-        for _ in range(1500):
+        for _ in range(3000):
             state, ball = transition(state, **sample_delivery())
             text = writer.describe(ball)["commentary"]
             seen.add(kind_of(ball))
             self.assertIn(ball["batter"], text)
             self.assertIn(ball["bowler"], text)
-            self.assertNotRegex(text, r"[{}]|None")
+            self.assertNotRegex(text, r"[{}]|None|  |-off off")
+            self.assertRegex(text, r"^[A-Z].*[.!]$")
         self.assertEqual(seen, set(KINDS))
 
     def test_a_no_ball_with_runs_says_both(self):
         text = Commentary().describe(a_ball(extra="no_ball", bat_runs=4))["commentary"]
         self.assertEqual(text, "No-ball by Om Saxena, and Arjun Rao hits it for 4.")
 
+    def test_the_examples_for_the_ai_can_happen(self):
+        for kind in KINDS:
+            for _ in range(30):
+                ball = example(kind)
+                batting = next(names for names in TEAMS.values() if ball["batter"] in names)
+                self.assertNotIn(ball["bowler"], batting)
+                if "place" in ball:
+                    self.assertIn(ball["place"], [*CATCHES, *(place for places in ZONES.values() for place in places)])
+
+
+class MomentTests(unittest.TestCase):
+    def test_what_makes_a_ball_special(self):
+        state = initial_state()
+        state["batters"]["Arjun Rao"] = {"runs": 47, "balls": 30}
+        state.update(runs=96, legal_balls=60)
+        chase = initial_state(1, 2, 120)
+        chase.update(runs=110, legal_balls=114, wickets=9)
+        for expected, before, delivery in (
+            ("", initial_state(), {"bat_runs": 4}),
+            ("That's 50 for Rao, off 31 balls!", state, {"bat_runs": 3}),
+            ("That's 50 for Rao, off 31 balls!", state, {"bat_runs": 6}),
+            ("", state, {"bat_runs": 2}),
+            ("That's 100 up for Mumbai Meteors.", state | {"runs": 98}, {"bat_runs": 2}),
+            ("That's 100 up for Mumbai Meteors.", state | {"runs": 99}, {"extra": "wide"}),
+            ("Rao made 47 off 31.", state, {"wicket": True}),
+            ("A duck for Rao.", initial_state(), {"wicket": True}),
+            ("Mumbai Meteors finish on 97/0.", state | {"legal_balls": 119}, {"bat_runs": 1}),
+            ("Mumbai Meteors are all out for 96.", state | {"wickets": 9}, {"wicket": True}),
+            ("Delhi Falcons need 7 off 5.", chase, {"bat_runs": 4}),
+            ("Delhi Falcons need 10 off 6.", chase, {"extra": "wide"}),
+            ("Mumbai Meteors won by 10 runs!", chase, {"wicket": True}),
+            ("Delhi Falcons won by 1 wicket!", chase | {"runs": 118}, {"bat_runs": 6}),
+        ):
+            with self.subTest(expected):
+                self.assertEqual(moment(a_ball(before, **delivery)), expected)
+
+    def test_it_follows_the_line_of_the_ai(self):
+        state = initial_state()
+        state["batters"]["Arjun Rao"] = {"runs": 48, "balls": 30}
+        found = Commentary().describe(a_ball(state, bat_runs=4, zone="point"))
+        self.assertRegex(found["commentary"], r"^.*(?:[Ff]our|boundary).*[.!] That's 50 for Rao, off 31 balls!$")
+        self.assertEqual(found["moment"], "That's 50 for Rao, off 31 balls!")
+        self.assertNotIn("moment", Commentary().describe(a_ball(bat_runs=4)))
+
+
+def write_lines(system, facts):
+    """An AI that writes two kinds of lines: one that is fine, and one with a milestone that it made up."""
+    lines = []
+    for number, ball in enumerate(facts["balls"]):
+        kind = next(kind for kind, (result, _, _) in KINDS.items() if result == ball["result"])
+        known = next(line for line in PICKED[kind] if ("{place}" in line) == ("place" in ball))
+        text = fill(known, ball["batter"], ball["bowler"], ball.get("place")).rstrip(".!") + "!!!"  # differs from the picked line
+        lines.append(text if number % 2 else text + " That's his fifty.")
+    return {"lines": lines}
+
 
 class AiLinesTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.ai = FakeAI({"lines": GOOD_FOURS + ["{batter} reaches his century with a four off {bowler}!", 7, None]})
+        self.ai = FakeAI(write_lines)
         self.settings = Settings(sqlite_path=folder.name + "/db", groq_key="fixture", simulator_enabled=False)
-        self.app = create_app(self.settings, moderation_transport=httpx.MockTransport(self.ai))
+        self.app = create_app(self.settings, ai_transport=httpx.MockTransport(self.ai))
         self.api = self.enterContext(TestClient(self.app))
         self.writer = self.app.state.commentary
 
     def bowl(self, **delivery):
         return append_ball(self.app.state.db, delivery=delivery, describe=self.app.state.hub.describe)
 
-    def test_the_ai_line_is_part_of_the_stored_ball(self):
-        self.assertEqual(self.api.portal.call(self.writer.write_more, "four"), 3)  # the one about a century is refused
+    def test_new_lines_are_checked_stored_and_used(self):
+        found = self.api.portal.call(self.writer.write_more)
+        self.assertTrue(0 < len(found) <= 7)  # the other seven had a made-up fifty
+        with self.app.state.db.transaction() as conn:
+            self.assertEqual({(row["kind"], row["line"]) for row in conn.execute("SELECT kind,line FROM phrases")}, set(found))
+        delivery = {"dot": {}, "one": {"bat_runs": 1}, "two": {"bat_runs": 2}, "three": {"bat_runs": 3}, "four": {"bat_runs": 4},
+                    "six": {"bat_runs": 6}, "caught": {"wicket": True}, "bowled": {"wicket": True},
+                    "wide": {"extra": "wide"}, "no_ball": {"extra": "no_ball"}}
+        for kind, line in found:
+            ball = a_ball(**delivery[kind], zone="point" if KINDS[kind][2] else None)
+            described = [self.writer.describe(ball) for _ in range(len(self.writer.lines[kind]))]
+            expected = fill(line, "Arjun Rao", "Om Saxena", "point")
+            self.assertTrue(any(item["commentary"].startswith(expected) for item in described), expected)
+
+    def test_the_line_is_part_of_the_stored_ball(self):
         ball = self.bowl(bat_runs=4, zone="extra cover")
         self.assertEqual(ball["commentary_source"], "groq_template")
         self.assertIn("Arjun Rao", ball["commentary"])
         self.assertEqual(self.api.get("/api/matches/demo/balls?since=0").json()["balls"], [ball])
-        self.assertEqual(self.bowl(bat_runs=1)["commentary_source"], "fallback")  # no AI line for a single yet
 
-    def test_the_ai_never_sees_a_name_or_a_score(self):
-        self.bowl(bat_runs=6)
-        self.api.portal.call(self.writer.write_more, "six")
-        sent = json.dumps(self.ai.calls)
-        for word in ("Arjun", "Saxena", "Mumbai", "6/0"):
-            self.assertNotIn(word, sent)
+    def test_the_ai_sees_example_balls_only(self):
+        self.api.portal.call(self.writer.write_more)
+        call = self.ai.calls[0]
+        self.assertEqual(call["model"], WRITER)
+        self.assertEqual(len(call["facts"]["balls"]), 14)
+        self.assertEqual(len(call["facts"]["examples"]), len(KINDS))
+        for ball in call["facts"]["balls"]:
+            self.assertLessEqual(set(ball), {"batter", "bowler", "result", "place"})  # no score, no over, nothing to repeat
 
     def test_lines_survive_a_restart_and_a_stricter_check_removes_old_ones(self):
-        self.api.portal.call(self.writer.write_more, "four")
-        self.writer.save("four", ["{batter} reaches a hundred with a four off {bowler}."])  # from an older, laxer version
-        calls = len(self.ai.calls)
-        restarted = Commentary(self.app.state.db)
+        found = self.api.portal.call(self.writer.write_more)
+        self.writer.save([("four", "{batter} reaches a hundred with a four off {bowler}."), ("old_kind", "x"), ("four", PICKED["four"][0])])
+        calls, restarted = len(self.ai.calls), Commentary(self.app.state.db)
         restarted.load()
-        self.assertEqual(sorted(restarted.written["four"]), sorted(GOOD_FOURS))
-        self.assertEqual(restarted.describe(a_ball(bat_runs=4, zone="point"))["commentary_source"], "groq_template")
+        for kind, lines in restarted.lines.items():
+            self.assertEqual(sorted(lines), sorted([*PICKED[kind], *(line for of, line in found if of == kind)]))
+        with self.app.state.db.transaction() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) AS n FROM phrases").fetchone()["n"], len(found))
         self.assertEqual(len(self.ai.calls), calls)
 
     def test_every_line_is_used_before_one_comes_back(self):
-        self.api.portal.call(self.writer.write_more, "four")
-        texts = [self.writer.describe(a_ball(bat_runs=4, zone="point"))["commentary"] for _ in range(6)]
-        self.assertEqual((len(set(texts[:3])), texts[:3]), (3, texts[3:]))
-        # A ball without a place skips the lines that need one.
-        self.assertEqual({self.writer.describe(a_ball(bat_runs=4))["commentary"] for _ in range(3)},
-                         {"Crisp and clean, Arjun Rao sends Om Saxena away for four."})
+        count = len(PICKED["four"])
+        texts = [self.writer.describe(a_ball(bat_runs=4, zone="point"))["commentary"] for _ in range(2 * count)]
+        self.assertEqual((len(set(texts)), texts[:count]), (count, texts[count:]))
+        for _ in range(count):  # a ball without a place skips the lines that need one
+            self.assertNotIn("None", self.writer.describe(a_ball(bat_runs=4))["commentary"])
 
     def test_a_dead_or_confused_ai_changes_nothing(self):
-        for reply in (httpx.ReadTimeout("slow"), httpx.Response(500), {"lines": "four"}, {"lines": {}}, {"text": "hi"}, [1], None):
-            self.ai.reply = reply if reply is not None else httpx.Response(200, text="not json")
-            self.assertEqual(self.api.portal.call(self.writer.write_more, "four"), 0)
+        for reply in (httpx.ReadTimeout("slow"), httpx.Response(500), {"lines": "four"}, {"lines": {}}, {"text": "hi"}, [1],
+                      {"lines": [None, 7, {}, ["x"]]}, httpx.Response(200, text="not json")):
+            self.app.state.ai.resting.clear()
+            self.ai.reply = reply
+            self.assertEqual(self.api.portal.call(self.writer.write_more), [])
         started = time.monotonic()
         for _ in range(20):
-            self.assertEqual(self.bowl(bat_runs=4)["commentary_source"], "fallback")
+            ball = self.bowl(bat_runs=4)
+            self.assertIn(ball["bowler"], ball["commentary"])
         self.assertLess(time.monotonic() - started, 2)
 
 
 class KeepWritingTests(unittest.IsolatedAsyncioTestCase):
-    async def run_until_done(self, lines_per_call, rounds=2000):
-        """Runs the background job with a clock that never really waits. Returns (AI calls, the waits)."""
+    async def test_it_writes_every_half_hour_until_there_is_plenty_and_survives_errors(self):
         writer, waits, calls = Commentary(), [], []
 
-        async def write_more(kind):
-            calls.append(kind)
-            writer.written[kind].extend(f"{kind} {len(calls)} {n}" for n in range(lines_per_call))
-            return lines_per_call
+        async def write_more():
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("the database is away")
+            kind = min(KINDS, key=lambda kind: len(writer.lines[kind]))
+            writer.lines[kind].extend(f"{len(calls)} {n}" for n in range(8))
 
         async def sleep(seconds):
             waits.append(seconds)
-            if len(waits) >= rounds:
-                raise asyncio.CancelledError
-        writer.write_more = write_more
-        with patch.object(commentary.asyncio, "sleep", sleep):
-            try:
-                await writer.keep_writing()
-            except asyncio.CancelledError:
-                pass
-        return writer, calls, waits
-
-    async def test_it_hurries_at_first_then_slows_down_then_stops(self):
-        writer, calls, waits = await self.run_until_done(5)
-        self.assertTrue(all(len(lines) == FULL for lines in writer.written.values()))
-        self.assertEqual(calls[:len(KINDS)], list(KINDS))              # one call for every kind first
-        self.assertEqual(waits, [commentary.SOON] * 20 + [commentary.LATER] * 40)
-        self.assertGreaterEqual(5 * 2, ENOUGH)
-
-    async def test_a_dead_ai_is_asked_once_an_hour(self):
-        _, calls, waits = await self.run_until_done(0, rounds=30)
-        self.assertEqual((len(calls), waits), (30, [commentary.SOON] * 2 + [commentary.PAUSE] * 28))
+        with patch.object(writer, "write_more", write_more), patch.object(commentary.asyncio, "sleep", sleep), self.assertLogs():
+            await writer.keep_writing()
+        self.assertTrue(all(len(lines) >= PLENTY for lines in writer.lines.values()))
+        self.assertEqual(set(waits), {commentary.EVERY})
 
 
 if __name__ == "__main__":

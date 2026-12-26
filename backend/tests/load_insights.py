@@ -27,14 +27,14 @@ async def run(folder):
 
     async def ai(request):
         calls.append(request)
-        if len(calls) <= 2:  # one call for new commentary lines, one for the first innings
+        if len(calls) <= 2:  # one call for new commentary, one for the first innings
             hanging.set()
             await asyncio.sleep(30)
         return says({"picks": [0, 2, 1]})
 
     settings = Settings(sqlite_path=folder + "/db", database_url=os.getenv("TEST_POSTGRES_URL", ""),
                         groq_key="fixture", simulator_enabled=False)
-    app = create_app(settings, moderation_transport=httpx.MockTransport(ai))
+    app = create_app(settings, ai_transport=httpx.MockTransport(ai))
     db, match = app.state.db, uuid4().hex
     db.initialize()
     with db.transaction(write=True) as conn:
@@ -56,7 +56,7 @@ async def run(folder):
             api = await stack.enter_async_context(httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False))
             fans = await asyncio.gather(*(stack.enter_async_context(
                 connect(f"ws://127.0.0.1:{port}/ws?matchId={match}&since=0")) for _ in range(FANS)))
-            writing = asyncio.create_task(app.state.commentary.write_more("dot"))
+            writing = asyncio.create_task(app.state.commentary.write_more())
             await hanging.wait()
 
             async def bowl(count):
@@ -76,7 +76,8 @@ async def run(folder):
             assert max(slowest, later) < 1 and len(calls) == 2
             print(f"ok  {15 * FANS} balls received while two AI calls were hanging, slowest round trip {1000 * max(slowest, later):.0f} ms")
 
-            await app.state.editor.innings.join()  # it gives up after 3 seconds
+            await app.state.editor.innings.join()  # it gives up after 10 seconds
+            app.state.ai.resting.clear()  # as if a minute had passed
             stored = (await api.get(f"/api/matches/{match}/summaries")).json()["summaries"]
             assert [item["summary_source"] for item in stored] == ["fallback"] and stored[0]["summary"] == first["summary"]
             print("ok  the first innings keeps its standard highlights:", stored[0]["summary"])

@@ -147,6 +147,8 @@ h3 { font-size: 20px; line-height: 1.2; font-weight: 700; font-stretch: 90%; }
 .feed p { line-height: 1.4; padding-top: 3px; overflow-wrap: anywhere; }
 .feed small { color: var(--soft); font-size: 14px; font-weight: 550; }
 .feed .wicket p { font-weight: 700; }
+.feed p b { display: block; font-weight: 700; }
+.feed .wicket b { font-weight: 450; }
 .feed > .over-end { display: flex; gap: 14px; padding: 9px 12px 6px; background: var(--wash); border: 0; font-size: 16px; }
 .over-end span:last-child { margin-left: auto; font-weight: 650; }
 .feed > .empty { display: block; border: 0; }

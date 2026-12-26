@@ -1,7 +1,5 @@
 """Reserve quota before moderation. Only checked messages enter the public log."""
-import asyncio
 import json
-import logging
 import math
 import re
 import time
@@ -9,7 +7,6 @@ import unicodedata
 from collections import OrderedDict
 from uuid import uuid4
 
-import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -60,52 +57,25 @@ def is_abusive(text):
     return bool(ABUSE.search(form) or ABUSE.search(re.sub(r"(.)\1", r"\1", form)))
 
 
-async def moderate(client, settings, text):
+async def moderate(ai, text):
     """Raises 422 for abuse. Returns who approved the message: "ai", or "filter" when no AI answered.
 
-    The free AI plan allows about nine calls a minute. When they are used up, the message has
-    already passed the word filter, so chat stays open instead of failing for every fan.
+    Without the AI the message has still passed the word filter, so chat stays open instead of
+    failing for every fan.
     """
     form = normal_form(text)
     blocked = is_abusive(text)
     if not blocked and form not in approved:
-        blocked = await ask_ai(client, settings, text)
-        if blocked is None:
+        verdict = await ai.ask(PROMPT, {"text": text}, seconds=2.5, temperature=0)
+        if verdict is None or type(verdict.get("block")) is not bool:
             return "filter"
+        blocked = verdict["block"]
     if blocked:
         raise HTTPException(422, "This message was blocked. Please keep the chat friendly.")
     approved[form] = True
     if len(approved) > 500:
         approved.popitem(last=False)
     return "ai"
-
-
-async def ask_ai(client, settings, text):
-    """True to block, False to allow, None when there is no usable answer in time."""
-    if not settings.groq_key:
-        return None
-    try:
-        async with asyncio.timeout(4):
-            response = await client.post("https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": "Bearer " + settings.groq_key},
-                json={"model": settings.moderation_model, "temperature": 0,
-                      **({"reasoning_effort":"low","include_reasoning":False} if settings.moderation_model.startswith("openai/gpt-oss-") else {}),
-                      "max_completion_tokens":512,
-                      "response_format": {"type": "json_object"},
-                      "messages": [{"role": "system", "content": PROMPT},
-                                   {"role": "user", "content": json.dumps({"text": text})}]})
-            if response.is_error:
-                logging.warning("Groq moderation HTTP %s", response.status_code)
-            response.raise_for_status()
-            choice = response.json()["choices"][0]
-            if choice["finish_reason"] != "stop":
-                raise ValueError("Incomplete response")
-            verdict = json.loads(choice["message"]["content"])
-            if not isinstance(verdict, dict) or set(verdict) != {"block"} or type(verdict["block"]) is not bool:
-                raise ValueError("Invalid verdict")
-            return verdict["block"]
-    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-        return None
 
 
 def check_match(conn, match):

@@ -31,10 +31,13 @@ function add(ball) {
 }
 
 function row(ball) {
+  const { commentary, moment = "" } = ball; // a moment, such as "That's 50 for Shah", is the end of the commentary
   return el("li", { id: `ball-${ball.seq}`, class: ball.wicket ? "wicket" : null },
     el("span", { class: "when" }, `${ball.over}.${ball.ball}`), chip(ball),
-    el("p", {}, el("span", { class: "sr-only" }, `${words(ball)}. `), ball.commentary, "\u00a0", // keeps the tag on the last word's line
-      ball.commentary_source !== "fallback" && el("small", { title: "The words are by AI. Every name and number comes from the ball data." }, "AI")));
+    el("p", {}, el("span", { class: "sr-only" }, `${words(ball)}. `),
+      commentary.slice(0, commentary.length - moment.length).trim(), "\u00a0", // keeps the tag on the last word's line
+      ball.commentary_source !== "fallback" && el("small", { title: "The words are by AI. Every name and number comes from the ball data." }, "AI"),
+      moment && el("b", {}, ` ${moment}`)));
 }
 
 function endOfOver(ball) {
@@ -44,12 +47,11 @@ function endOfOver(ball) {
     el("span", {}, plural(ball.over_runs, "run")), el("span", {}, `${short} ${runs}/${wickets}`));
 }
 
-const SOURCES = { groq_selection: "Highlights picked by AI. Every number comes from the ball data.",
-                  cached_order: "Highlights in an order picked by AI. Every number comes from the ball data." };
+const PICKED_BY_AI = "Highlights picked by AI. Every number comes from the ball data.";
 
 function drawSummary(last) {
   $("summary").replaceChildren(...(last ? [el("article", { class: "summary" },
     el("h3", {}, `Last innings: ${match.info.teams[last.innings - 1].name}`), // the first team in the list always bats first
     el("ul", {}, ...last.summary.map((text) => el("li", {}, text))),
-    el("small", {}, SOURCES[last.summary_source] ?? "From the ball data."))] : []));
+    el("small", {}, last.summary_source === "fallback" ? "From the ball data." : PICKED_BY_AI))] : []));
 }
