@@ -3,13 +3,13 @@ import os
 from collections import deque
 import time
 import httpx
-from . import chat, insights, push, stats
+from . import chat, commentary, insights, push, stats
 from .relay import Relay
 import logging
 import re
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, WebSocket
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -123,6 +123,7 @@ def create_app(settings=None, *, moderation_transport=None):
         from dataclasses import replace
         db = Database(replace(settings, database_url=target_url))
     hub = Hub(db)
+    stories = stats.Stories(db, hub)
     wrong_passwords = RateLimit(10, 300, "Too many wrong passwords. Try again in a few minutes.")
     extra_balls = RateLimit(60, 60, "Too many extra balls. Try again in a minute.")
 
@@ -149,12 +150,14 @@ def create_app(settings=None, *, moderation_transport=None):
         await hub.history("demo")  # load the stored balls before the first fan arrives
         app.state.ai = httpx.AsyncClient(transport=moderation_transport, timeout=4, trust_env=False,
             event_hooks={"request":[ProviderBudget().reserve]} if settings.production else None)
-        app.state.editor = insights.Insights(db, settings, app.state.ai, hub.publish)
+        app.state.editor = insights.Insights(db, settings, app.state.ai, stories, hub.publish)
+        app.state.commentary = commentary.Commentary(db, app.state.editor.request)
+        await asyncio.to_thread(app.state.commentary.load)
         # A short operator-specified expiry prevents repeated checks on later cold starts.
         until = os.getenv("RELEASE_CHECK_UNTIL", "")
         if settings.production and until.isascii() and until.isdigit() and len(until) <= 11 and 0 < int(until) - time.time() <= 900:
             await release_check(db, settings, app.state.ai)
-        hub.enrich = app.state.editor.enqueue
+        hub.describe, hub.sum_up = app.state.commentary.describe, app.state.editor.innings_over
         app.state.secret, app.state.public = await asyncio.to_thread(push.keypair, db)
         hub.wickets = asyncio.Queue(32)
         notifier = asyncio.create_task(push.dispatch(db, app.state.secret, hub.wickets))
@@ -162,13 +165,15 @@ def create_app(settings=None, *, moderation_transport=None):
             Relay(hub_url, hub).start()
         worker = asyncio.create_task(app.state.editor.run())
         task = asyncio.create_task(run_simulator()) if settings.simulator_enabled and os.getenv("FREEZE_DB") != "1" else None
+        writer = asyncio.create_task(app.state.commentary.keep_writing()) if task and settings.groq_key else None
         awake = asyncio.create_task(keep_awake(settings.public_url)) if settings.production and settings.public_url else None
         try:
             yield
         finally:
-            if awake:
-                awake.cancel()
-            hub.enrich = None
+            for extra in (awake, writer):
+                if extra:
+                    extra.cancel()
+            hub.sum_up = None
             if hub.relay:
                 await hub.relay.close()
             notifier.cancel()
@@ -258,18 +263,9 @@ def create_app(settings=None, *, moderation_transport=None):
             yield "]}" if before == "," else before + "]}"
         return StreamingResponse(body(), media_type="application/json")
 
-    cards = {}  # match -> its newest scorecard, so a crowd that opens the page together shares one
-
     @app.get("/api/matches/{match_id}/scorecard")
     async def scorecard(match_id: str):
-        try:
-            _, newest = await hub.history(match_id)
-        except KeyError:
-            raise HTTPException(404, "Match not found")
-        if match_id not in cards or cards[match_id]["seq"] < newest:
-            story = await asyncio.to_thread(stats.read_story, db, match_id)
-            cards[match_id] = stats.overview(story)
-        return cards[match_id]
+        return Response((await stories.get(match_id)).scorecard, media_type="application/json")
 
     @app.post("/api/matches/{match_id}/simulate")
     async def simulate(match_id: str, user=Depends(current_user)):
@@ -323,11 +319,6 @@ def create_app(settings=None, *, moderation_transport=None):
     @app.get("/api/matches/{match_id}/summaries")
     def summaries(match_id: str):
         return insights.recent_summaries(db, match_id)
-
-    @app.get("/api/matches/{match_id}/insights")
-    def enrichment(match_id: str, since: int = Query(0, ge=0, le=2**63-1),
-                   limit: int = Query(100, ge=1, le=200)):
-        return insights.history(db, match_id, since, limit)
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket, matchId: str = Query(min_length=1, max_length=80),

@@ -15,11 +15,11 @@ import httpx
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
+from app.commentary import Commentary
 from app.config import Settings
 from app.main import create_app
 from app.store import append_ball, seed_demo
-from tests.test_chat import verdict
-from tests.test_insights import lines, reply
+from tests.fake_ai import FakeAI
 
 PHONES, LAPTOPS = (320, 360, 390, 430, 768, 999), (1000, 1024, 1280, 1440, 1920)
 ADMIN = {"email": "admin@example.test", "password": "fixture-admin-password"}
@@ -51,16 +51,10 @@ WICKET_PUSH = """async () => {
 }"""
 
 
-def fake_ai(request):
-    system, user = (message["content"] for message in json.loads(request.content)["messages"])
-    if "cricket editor" not in system:
-        return verdict(False)
-    facts = json.loads(user)
-    if "outcome" in facts:
-        return lines()
-    if "lookups" in facts:
-        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": '{"lookups": []}'}}]})
-    return reply([0, 1, 2])
+def ai_reply(system, facts):
+    if "Classify" in system:
+        return {"block": False}
+    return {"lookups": []} if "lookups" in facts else {"picks": [0, 1, 2]}
 
 
 class Fan:
@@ -245,9 +239,10 @@ if __name__ == "__main__":
         sock.bind(("127.0.0.1", 0))
         app = create_app(Settings(sqlite_path=f"{folder}/test.db", simulator_enabled=False, groq_key="fixture",
                                   admin_email=ADMIN["email"], admin_password=ADMIN["password"]),
-                         moderation_transport=httpx.MockTransport(fake_ai))
+                         moderation_transport=httpx.MockTransport(FakeAI(ai_reply)))
         app.state.db.initialize()
         seed_demo(app.state.db)
+        Commentary(app.state.db).save("one", ["{batter} takes a quick single off {bowler}, smart running."])  # as if the AI wrote it earlier
         for runs in [6, 4, 0, 2, 0, 0] * 2:
             append_ball(app.state.db, delivery={"bat_runs": runs})
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))

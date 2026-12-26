@@ -4,7 +4,7 @@ from dataclasses import replace
 from .db import Database
 
 TABLES = ("users", "matches", "balls", "predictions", "chat_messages", "chat_slots",
-          "insights", "push_config", "push_devices")
+          "insights", "phrases", "push_config", "push_devices")
 
 
 def migrate(source, settings, target_url):

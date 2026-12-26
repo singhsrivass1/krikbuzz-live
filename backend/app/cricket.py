@@ -106,6 +106,8 @@ def transition(state, *, bat_runs=0, extra=None, wicket=False, zone=None):
     }
     if zone:
         event["zone"] = zone
+    if wicket:
+        event["how_out"] = f"caught at {zone} off {event['bowler']}" if zone else f"bowled by {event['bowler']}"
     if result := result_text(event["scoreboard"]):
         event["result"] = result
     return state, event

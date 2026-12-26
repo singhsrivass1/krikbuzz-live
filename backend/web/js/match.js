@@ -50,6 +50,7 @@ async function load() {
     match.balls = [];
     emit("reset");
     emit("info");
+    if (match.info.summary) emit("summary", match.info.summary);
     connect();
   } catch {
     setState(navigator.onLine ? "waking" : "offline");
@@ -96,8 +97,7 @@ function reconnectNow() {
 
 function receive(message) {
   if (message.type === "ball") addBall(message);
-  else if (message.type === "insight") addInsight(message);
-  else emit(message.type, message); // chat
+  else emit(message.type, message); // "chat", or "summary" when the AI has picked the highlights of an innings
 }
 
 function addBall(ball) {
@@ -113,17 +113,6 @@ function addBall(ball) {
   emit("ball", { ball, old, quiet: old || burst }); // quiet: no animation and no voice for this one
   if (!old) drawSoon();
   saveSoon();
-}
-
-// The AI's words for a ball follow a moment after the ball itself.
-export function addInsight(insight) {
-  const ball = match.balls.find((item) => item.seq === insight.ball_seq);
-  if (ball && insight.commentary_source !== "fallback") {
-    ball.commentary = insight.commentary;
-    ball.commentary_source = insight.commentary_source;
-    emit("words", ball);
-  }
-  if (insight.summary) emit("summary", { innings: ball?.innings, ...insight });
 }
 
 function drawSoon() {
@@ -155,7 +144,7 @@ function applyToCard(ball) {
   if (faced) batter.balls += 1;
   if (ball.bat_runs === 4) batter.fours += 1;
   if (ball.bat_runs === 6) batter.sixes += 1;
-  if (ball.wicket) batter.out = `out to ${ball.bowler}`;
+  if (ball.wicket) batter.out = ball.how_out;
   const bowler = find(card.bowlers, ball.bowler, { runs: 0, balls: 0, wickets: 0 });
   bowler.runs += ball.runs;
   if (ball.legal) bowler.balls += 1;

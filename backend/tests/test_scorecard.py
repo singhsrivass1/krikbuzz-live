@@ -1,4 +1,5 @@
 """The full scorecard for the page, and what each ball adds to it."""
+import json
 import random
 import tempfile
 import unittest
@@ -27,15 +28,22 @@ class ScorecardTests(unittest.TestCase):
     def test_before_and_after_the_first_balls(self):
         first = self.card()["scorecards"][0]
         self.assertEqual([(bat["name"], bat["runs"]) for bat in first["batters"]], [("Arjun Rao", 0), ("Dev Shah", 0)])
-        self.bowl({"bat_runs": 4}, {"extra": "wide"}, {"wicket": True}, {"bat_runs": 1})
+        self.bowl({"bat_runs": 4}, {"extra": "wide"}, {"wicket": True, "zone": "point"}, {"bat_runs": 1})
         info = self.card()
         card = info["scorecards"][0]
         self.assertEqual((info["seq"], card["runs"], card["wickets"], card["overs"], card["extras"]), (4, 6, 1, "0.3", 1))
         self.assertEqual([(bat["name"], bat["runs"], bat["balls"], bat["out"]) for bat in card["batters"]],
-                         [("Arjun Rao", 4, 2, "out to Om Saxena"), ("Kabir Mehta", 1, 1, None), ("Dev Shah", 0, 0, None)])
+                         [("Arjun Rao", 4, 2, "caught at point off Om Saxena"), ("Kabir Mehta", 1, 1, None), ("Dev Shah", 0, 0, None)])
         self.assertEqual(card["bowlers"], [{"name": "Om Saxena", "runs": 6, "balls": 3, "wickets": 1}])
         self.assertEqual((card["striker"], card["partnership"], card["over_by_over"]), ("Dev Shah", {"runs": 1, "balls": 1}, [[6, 1]]))
         self.assertEqual(self.api.get("/api/matches/nope/scorecard").status_code, 404)
+
+    def test_an_old_wicket_without_details_is_only_called_out(self):
+        ball = self.bowl({"wicket": True})
+        self.assertEqual(ball["how_out"], "bowled by Om Saxena")
+        with self.app.state.db.transaction(write=True) as conn:  # as it was stored before 26 December
+            conn.execute("UPDATE balls SET payload=?", (json.dumps({key: ball[key] for key in ball if key != "how_out"}),))
+        self.assertEqual(self.card()["scorecards"][0]["batters"][0]["out"], "out to Om Saxena")
 
     def test_result_and_the_next_match(self):
         self.bowl(*[{"wicket": True}] * 10)

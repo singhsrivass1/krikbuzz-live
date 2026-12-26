@@ -21,15 +21,28 @@ async def check_history(get, path):
 
 
 async def check_questions(api, path):
-    """These need the real model. A used-up free quota gives a warning, an invented answer an error."""
-    for question,expected in (("Arjun Rao ne kitne run banaye?","Arjun Rao"),("How many runs did Virat Kohli make?",None),
-                              ("Who will win the match?",None)):
+    """Rules answer easy questions, the real AI understands the others, and nobody answers what the data doesn't say."""
+    for question,expected,source in (("What is the score?"," are ","rules"),("Arjun Rao ne kitne run banaye?","Arjun Rao","rules"),
+                                     ("Dev Shah ki batting kaisi rahi?","Dev Shah","groq"),
+                                     ("How many runs did Virat Kohli make?",None,"refusal"),("Who will win the match?",None,"refusal")):
         result = (await api.post(path+"/ask",json={"question":question})).raise_for_status().json()
         print(question,"->",result["source"],"|",result["answer"])
         if expected is None and result["source"]!="refusal":
             raise RuntimeError("Expected a refusal")
-        if expected and expected not in result["answer"]:
-            print("::warning::Question not understood. Check the AI quota.")
+        if expected and (expected not in result["answer"] or result["source"]!=source):
+            raise RuntimeError("Question not understood. Check the AI key and its quota")
+
+
+async def check_commentary(get, path):
+    balls = (await get(path+"/balls?since="+str(await newest(get)-60)))["balls"]
+    by_ai = [ball["commentary"] for ball in balls if ball["commentary_source"]=="groq_template"]
+    print(len(by_ai),"of the last",len(balls),"balls have a line by the AI, such as:",*by_ai[-3:],sep="\n  ")
+    if not by_ai:
+        raise RuntimeError("No commentary by the AI")
+
+
+async def newest(get):
+    return next(match["seq"] for match in await get("/api/matches") if match["id"]=="demo")
 
 
 async def verify(base, *, local=False):
@@ -57,10 +70,7 @@ async def verify(base, *, local=False):
         offset = 0 if local else (low+high)/2
         uncertainty = 0 if local else (high-low)/2
 
-        async def head():
-            return next(m["seq"] for m in await get("/api/matches") if m["id"]=="demo")
-
-        start = await head()
+        start = await newest(get)
         uri = base.replace("http","ws",1)+"/ws?matchId=demo&since="
         barrier = asyncio.Barrier(64)
         windows, latencies, recovery = [], [], []
@@ -75,7 +85,7 @@ async def verify(base, *, local=False):
                 async with connect(uri+str(cursor),open_timeout=30) as ws:
                     await barrier.wait()
                     if i==0:
-                        windows.append(await head())
+                        windows.append(await newest(get))
                     await barrier.wait()
                     boundary = windows[wave]
                     if wave and boundary-cursor < 2:
@@ -116,19 +126,9 @@ async def verify(base, *, local=False):
         if max(latencies)+uncertainty >= 1000:
             raise RuntimeError("Cannot establish subsecond delivery for every sample")
         if not local:
-            result = (await api.post(path+"/ask",json={"question":"What is the score?"})).raise_for_status().json()
-            print("Q&A provider",result["source"])
-            if result["source"]!="groq" and sys.argv[2:]==["--preview"]:
-                print("::warning::Groq unverified. Preview transport checks only.")
-                return
-            if result["source"]!="groq":
-                raise RuntimeError("Live Groq selection not confirmed")
-            check = (await get(path+"/insights?since="+str(start)))["insights"]
-            if not any(row["commentary_source"]=="groq_template" for row in check):
-                raise RuntimeError("No model-generated template observed")
-            print("Groq Q&A and commentary source markers observed")
-            async with connect(uri+str(await head()),open_timeout=30) as ws:
+            async with connect(uri+str(await newest(get)),open_timeout=30) as ws:
                 print("WebSocket compression:",ws.response.headers.get("Sec-WebSocket-Extensions") or "off")
+            await check_commentary(get,path)
             await check_questions(api,path)
 
 

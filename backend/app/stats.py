@@ -3,7 +3,9 @@
 Each function below takes the Story (the match as stored) and returns a finished sentence, or
 None when there is no such fact yet. No AI is involved here, so every number is real.
 """
+import asyncio
 import json
+from functools import cached_property
 
 from fastapi import HTTPException
 
@@ -32,8 +34,32 @@ def read_story(db, match):
                              (match, state["cycle"])).fetchall()
         before = conn.execute("SELECT payload FROM balls WHERE match_id=? AND cycle=? ORDER BY seq DESC LIMIT 1",
                               (match, state["cycle"] - 1)).fetchone()
-    return Story(row["seq"], state, [json.loads(ball["payload"]) for ball in balls],
-                 json.loads(before["payload"]) if before else None)
+        story = Story(row["seq"], state, [json.loads(ball["payload"]) for ball in balls],
+                      json.loads(before["payload"]) if before else None)
+        if story.innings_end:
+            picked = conn.execute("SELECT payload FROM insights WHERE match_id=? AND seq=?",
+                                  (match, story.innings_end["seq"])).fetchone()
+            story.summary = summary_of(story.innings_end, picked and json.loads(picked["payload"]))
+    return story
+
+
+class Stories:
+    """The newest Story of each match. A crowd that asks between two balls shares one database read."""
+
+    def __init__(self, db, hub):
+        self.db, self.hub, self.newest = db, hub, {}
+        self.loading = asyncio.Lock()
+
+    async def get(self, match):
+        try:
+            _, seq = await self.hub.history(match)
+        except KeyError:
+            raise HTTPException(404, "Match not found")
+        if match not in self.newest or self.newest[match].seq < seq:
+            async with self.loading:
+                if match not in self.newest or self.newest[match].seq < seq:  # not loaded while we waited
+                    self.newest[match] = await asyncio.to_thread(read_story, self.db, match)
+        return self.newest[match]
 
 
 class Card:
@@ -64,6 +90,8 @@ class Story:
         self.cards = [Card(TEAM_NAMES[n - 1], TEAM_NAMES[2 - n], [ball for ball in balls if ball["innings"] == n])
                       for n in range(1, state["innings"] + 1)]
         self.card = self.cards[-1]  # the innings being played
+        self.innings_end = next((ball for ball in [*reversed(balls), before] if ball and "summary" in ball), None)
+        self.summary = None
 
     def players(self):
         return [name for team in TEAMS.values() for name in team]
@@ -84,6 +112,11 @@ class Story:
     def bowling(self, player):
         return next(((card.bowlers[player], card) for card in self.cards if player in card.bowlers), (None, None))
 
+    @cached_property
+    def scorecard(self):
+        """The full scorecard as JSON text, worked out once for everyone who opens the page at this ball."""
+        return json.dumps(overview(self))
+
 
 def many(count, word):
     return f"{count} {word if count == 1 else word + ('es' if word.endswith('x') else 's')}"
@@ -100,6 +133,10 @@ def batter_text(bat):
 
 def bowler_text(bowl):
     return f"{bowl['wickets']}/{bowl['runs']} in {overs_text(bowl['balls'])} overs"
+
+
+def how_out_text(ball):
+    return ball.get("how_out") or f"out to {ball['bowler']}"  # balls stored before 26 December don't say how
 
 
 def finished(s):
@@ -123,7 +160,7 @@ def stand(s):
 def overview(s):
     """What the page needs to draw both innings. After that it adds every live ball itself."""
     return {"seq": s.seq, "cycle": s.state["cycle"], "innings": s.state["innings"], "result": finished(s),
-            "last_result": last_result(s), "next_over": window(s.state),
+            "last_result": last_result(s), "next_over": window(s.state), "summary": s.summary,
             "teams": [{"name": name, **LOOKS[name]} for name in TEAM_NAMES], "scorecards": [details(s, card) for card in s.cards]}
 
 
@@ -138,10 +175,51 @@ def details(s, card):
         "striker": crease[0], "non_striker": crease[1], "partnership": stand(s) if playing else None,
         "extras": sum(ball["runs"] - ball["bat_runs"] for ball in card.balls),
         "batters": [{"name": name, "runs": bat["runs"], "balls": bat["balls"], "fours": bat["fours"], "sixes": bat["sixes"],
-                     "out": bat["out"] and f"out to {bat['out']['bowler']}"} for name, bat in card.batters.items()]
+                     "out": bat["out"] and how_out_text(bat["out"])} for name, bat in card.batters.items()]
         + [{"name": name, "runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": None} for name in waiting],
         "bowlers": [{"name": name, **bowl} for name, bowl in card.bowlers.items()],
         "over_by_over": [[over["runs"], over["wickets"]] for _, over in sorted(card.overs.items())]}
+
+
+def highlights(card):
+    """What happened in a finished innings, as sentences. The AI picks the three that matter most."""
+    board, overs = card.balls[-1]["scoreboard"], card.overs
+    facts = [f"{card.team} made {board['runs']}/{board['wickets']} in {board['overs']} overs.",
+             f"{result_text(board) or card.bowling_team + ' need ' + many(board['runs'] + 1, 'run') + ' to win'}."]
+    name, bat = max(card.batters.items(), key=lambda item: item[1]["runs"])
+    if bat["runs"]:
+        facts.append(f"{name} top-scored with {batter_text(bat)}.")
+    name, bowl = min(card.bowlers.items(), key=lambda item: (-item[1]["wickets"], item[1]["runs"]))
+    if bowl["wickets"]:
+        facts.append(f"{name} was the best bowler, with {bowler_text(bowl)}.")
+    number = max(overs, key=lambda number: overs[number]["runs"])
+    facts.append(f"The biggest over was over {number + 1}, with {many(overs[number]['runs'], 'run')} off {overs[number]['bowler']}.")
+    if len(overs) > 6:
+        runs, wickets = (sum(overs[number][key] for number in range(6)) for key in ("runs", "wickets"))
+        facts.append(f"The powerplay brought {many(runs, 'run')} and {many(wickets, 'wicket')}.")
+    if len(overs) == OVERS:
+        facts.append(f"The last five overs brought {many(sum(overs[number]['runs'] for number in range(15, 20)), 'run')}.")
+    facts.append(f"{card.team} hit {boundary_text(card)}.")
+    return facts
+
+
+def recap(balls):
+    """Added to the last ball of an innings: all its highlights, and the three to show until the AI has chosen."""
+    board = balls[-1]["scoreboard"]
+    facts = highlights(Card(board["batting_team"], board["bowling_team"], balls))
+    return {"highlights": facts, "summary": facts[:3], "summary_source": "fallback"}
+
+
+def summary_of(ball, picked=None):
+    """The innings highlights as fans get them. `picked` is what the AI chose, once it has."""
+    chosen = picked if picked and picked.get("summary") else ball
+    return {"type": "summary", "matchId": ball["matchId"], "ball_seq": ball["seq"], "cycle": ball["cycle"],
+            "innings": ball["innings"], "summary": chosen["summary"], "summary_source": chosen["summary_source"]}
+
+
+def boundary_text(card):
+    fours, sixes = (sum(bat[key] for bat in card.batters.values()) for key in ("fours", "sixes"))
+    return f"{many(fours, 'four')} and {many(sixes, 'six')}"
 
 
 # ---- the questions -----------------------------------------------------------------------
@@ -162,12 +240,16 @@ def chase(s):
 
 @lookup("top scorer, most runs, best batter of the match")
 def top_scorer(s):
-    everyone = [(bat, name, card) for card in s.cards for name, bat in card.batters.items()]
-    high = max((bat["runs"] for bat, _, _ in everyone), default=0)
-    if not high:
+    best, here = best_batters(s.cards), best_batters([s.card])
+    if not best:
         return "Nobody has scored yet."
-    best = [f"{name} ({card.team}) with {batter_text(bat)}" for bat, name, card in everyone if bat["runs"] == high]
-    return f"Top scorer of this match: {' and '.join(best)}."
+    return f"Top scorer of this match: {best}." + (f" In this innings: {here}." if here and here != best else "")
+
+
+def best_batters(cards):
+    everyone = [(bat, name, card) for card in cards for name, bat in card.batters.items()]
+    high = max((bat["runs"] for bat, _, _ in everyone), default=0)
+    return high and " and ".join(f"{name} ({card.team}) with {batter_text(bat)}" for bat, name, card in everyone if bat["runs"] == high)
 
 
 @lookup("most wickets, best bowler of the match")
@@ -204,7 +286,7 @@ def how_out(s, player):
         return f"{player} has not batted in this match."
     if not bat["out"]:
         return f"{player} is not out on {bat['runs']}."
-    return f"{player} was out for {bat['runs']}, to {bat['out']['bowler']} in over {bat['out']['over'] + 1}."
+    return f"{player} was {how_out_text(bat['out'])} for {bat['runs']}, in over {bat['out']['over'] + 1}."
 
 
 @lookup("current run rate")
@@ -242,8 +324,7 @@ def overs(s):
 
 @lookup("number of fours and sixes, boundaries")
 def boundaries(s):
-    return "; ".join(f"{card.team}: {many(sum(bat['fours'] for bat in card.batters.values()), 'four')} and "
-                     f"{many(sum(bat['sixes'] for bat in card.batters.values()), 'six')}" for card in s.cards) + "."
+    return "; ".join(f"{card.team}: {boundary_text(card)}" for card in s.cards) + "."
 
 
 @lookup("batter with the most sixes")
@@ -302,7 +383,7 @@ def last_wicket(s):
     if not ball:
         return "No wicket has fallen yet."
     runs = ball["scoreboard"]["batters"][ball["batter"]]["runs"]
-    return f"{ball['batter']} was the last to go, for {runs}, to {ball['bowler']} in over {ball['over'] + 1}."
+    return f"{ball['batter']} was the last to go, {how_out_text(ball)} for {runs}, in over {ball['over'] + 1}."
 
 
 @lookup("runs scored in the most recent finished or running over")
