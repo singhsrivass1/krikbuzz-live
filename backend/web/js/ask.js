@@ -3,7 +3,8 @@
 import { api } from "./api.js";
 import { $, el } from "./dom.js";
 
-const SUGGESTIONS = ["Who is the top scorer?", "Who is the best bowler?", "What was the last wicket?", "What is the partnership?", "What was the best over?"];
+const SUGGESTIONS = ["What did I miss?", "Who is the top scorer?", "Which bowler is the most expensive?", "How many runs in the last 5 overs?",
+                     "Kitne run chahiye?"];
 const Listener = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 let listening = null;
 

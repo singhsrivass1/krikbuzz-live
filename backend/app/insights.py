@@ -60,7 +60,7 @@ class Insights:
     async def pick_lookups(self, question, story):
         """The AI picks from the list of statistics. It sees the question, but never the score."""
         reply = await self.ai.ask(questions.PICK, {"lookups": questions.catalogue(), "players": story.players(),
-                                                   "question": question}, temperature=0)
+                                                   "teams": questions.TEAM_NAMES, "question": question}, temperature=0)
         return None if reply is None else questions.clean(reply.get("lookups"), story)
 
     # ---- highlights at the end of an innings ----

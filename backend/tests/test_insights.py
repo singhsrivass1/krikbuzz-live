@@ -50,7 +50,7 @@ class AskTests(AppTest):
         self.bowl({"bat_runs": 4})
         self.assertEqual(self.ask("top scorer")["answer"],
                          "Top scorer of this match: Arjun Rao (Mumbai Meteors) with 6 off 2 balls (0 fours, 1 six). "
-                         "In this innings: Aditya Malik (Delhi Falcons) with 4* off 1 ball (1 four, 0 sixes).")
+                         "In the second innings: Aditya Malik (Delhi Falcons) with 4* off 1 ball (1 four, 0 sixes).")
 
     def test_a_popular_question_costs_one_ai_call(self):
         self.ai.reply = {"lookups": [{"name": "top_scorer"}]}
