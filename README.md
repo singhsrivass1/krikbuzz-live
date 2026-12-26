@@ -37,15 +37,15 @@ The test suite creates disposable databases and test-only accounts. Production a
 |---|---|
 | M1 Auth and roles | Implemented; local contract tests pass |
 | M2 Sequenced score and simulator | Implemented; local tests pass |
-| M3 WebSocket fan-out / ordered reconnect | 64-client public preview passed on 23 Dec 2026, see PROGRESS.md |
+| M3 WebSocket fan-out / ordered reconnect | 64 clients and 64 reconnects passed on 24 Dec 2026, see PROGRESS.md |
 | M4 Predictions / leaderboard | Integrated with match centre |
-| M5 Fan chat and AI moderation | Fan chat integrated, live model verification pending |
-| M6 AI commentary and grounded Q&A | Backend implemented, live Groq check pending |
+| M5 Fan chat and AI moderation | Live moderation smoke test passed on two synthetic messages |
+| M6 AI commentary and grounded Q&A | Groq commentary and grounded answers verified on Render |
 | M7 Mobile UI / accessibility | Responsive web client, keyboard controls, live status and browser tests |
 | G1 Redis multi-instance | Pending; requires budget/hosting verification |
 | G2 Innings summary | Three highlights at innings close, live Groq check pending |
 | Bonuses | Pending |
-| Live deployment | Pending |
+| Live deployment | Render Singapore, PostgreSQL 17 and admin login verified |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) and [PROGRESS.md](PROGRESS.md).
 
@@ -88,7 +88,7 @@ POST `/api/matches/demo/chat` with a bearer token and `{"text":"Great catch!"}`.
 - From backend, run `python -m tests.load_chat` for real HTTP/WebSocket traffic with simulated provider replies. Use only an isolated test database.
 - Run `python -m tests.live_moderation` with a configured key for six synthetic live cases. This consumes provider quota. CI uses no external model credentials.
 
-**Phase 4 AI usage** — ChatGPT implemented persistent fan chat, moderation, quota enforcement, tests and documentation. Live provider quality is pending.
+**Phase 4 AI usage** — ChatGPT implemented persistent fan chat, moderation, quota enforcement, tests and documentation. See PROGRESS.md for the limited live checks.
 
 ## Match insights
 

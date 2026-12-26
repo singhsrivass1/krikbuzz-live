@@ -53,10 +53,10 @@ LLM never produces authoritative figures. Derive stats deterministically from cu
 
 ## Deployment and scale risks
 
-- Free Render may sleep after idle; cold start can violate an immediate evaluation. Supabase is persistent, but cannot keep a sleeping simulator running. Need verify a permitted free always-on host or discuss budget; no external artificial keep-alive assumption.
+- Free Render may sleep after idle; cold start can violate an immediate evaluation. Render Postgres persists across redeploys until database expiry, but cannot keep a sleeping simulator running. Need verify a permitted free always-on host or discuss budget; no external artificial keep-alive assumption.
 - Full historical snapshots are currently verbose. Before continuous deployment, estimate actual PostgreSQL table/index growth and optimize event encoding without losing replay correctness.
 - At 100k clients, per-instance socket limits, memory/backpressure and outbound bandwidth become bottlenecks. Redis pub/sub distributes notifications, but durable Postgres events remain replay authority. Multi-instance free-tier capacity remains unverified.
-- Phase 1 uses a new DB connection per operation; production should add a bounded pool after measuring.
+- Production uses a PostgreSQL pool of one to six connections. The free database expires 23 January 2027.
 
 ## Fan chat
 

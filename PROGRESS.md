@@ -59,4 +59,10 @@ ChatGPT assisted with recovery, review of deployment logs, dedicated free Postgr
 3. Compare a run-rate answer with its ball number. Try an unsupported future prediction and explain the refusal. Identify fallback labels.
 4. Show a benign chat message and moderation handling. Keep admin credentials off camera. Explain why the single worker and expiring free database limit this demo.
 
-Deployment checkpoint: [application CI](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510114040). The Blueprint was planned against 2defe72. Verify its sync status in Render before relying on PostgreSQL. After deployment, verify account persistence, moderation, and the strict public probe without --preview. The free database expires 23 January 2027. No competition submission has been made by this workflow.
+## 24 Dec 2026 — verified deployment
+
+[Public test](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510697060) on the PostgreSQL deployment recorded 64 clients, 1,280 live samples and 64 reconnects matching REST. Median 135.98 ms, p95 146.98 ms, maximum 170.61 ms, clock uncertainty 114.27 ms. Maximum reconnect catch-up was 3.36 seconds. Groq supplied both answer selection and commentary templates.
+
+[Deployed commit and CI](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51510999584) added a time-limited private release check after the public test. Startup confirmed PostgreSQL, successful admin login and persisted sequence 86. Live moderation allowed one cricket compliment and blocked one threat without publishing either. ChatGPT assisted with the recovery retry, smoke test and documentation. This sample does not establish general moderation accuracy. Live innings summary selection and multi-instance operation remain unverified.
+
+Hosting uses one free Singapore web service and a private free Render database expiring 23 Jan 2027. The free web service may sleep. Preserve records before database expiry. Review the implementation and competition requirements before submitting personally.
