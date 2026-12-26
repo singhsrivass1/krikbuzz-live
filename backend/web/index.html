@@ -1,71 +1,176 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Krikbuzz Live · Match centre</title>
-<meta name="theme-color" content="#613ce3"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png">
-<link rel="stylesheet" href="/style.css">
-<script defer src="/stadium.js"></script>
-<script defer src="/extras.js"></script>
-<script defer src="/app.js"></script>
+  <meta charset="utf-8">
+  <title>Krikbuzz Live</title>
+  <meta name="description" content="A live cricket match centre: every ball, AI commentary, predictions and fan chat.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#D2381C">
+  <meta property="og:title" content="Krikbuzz Live">
+  <meta property="og:description" content="Every ball within a second, with AI commentary, predictions and fan chat.">
+  <meta property="og:image" content="https://krikbuzz-live-nfux.onrender.com/icons/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="preload" href="/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="modulepreload" href="/js/account.js">
+  <link rel="modulepreload" href="/js/alerts.js">
+  <link rel="modulepreload" href="/js/api.js">
+  <link rel="modulepreload" href="/js/ask.js">
+  <link rel="modulepreload" href="/js/chat.js">
+  <link rel="modulepreload" href="/js/dom.js">
+  <link rel="modulepreload" href="/js/extras.js">
+  <link rel="modulepreload" href="/js/feed.js">
+  <link rel="modulepreload" href="/js/ground.js">
+  <link rel="modulepreload" href="/js/hero.js">
+  <link rel="modulepreload" href="/js/match.js">
+  <link rel="modulepreload" href="/js/predict.js">
+  <link rel="modulepreload" href="/js/scorecard.js">
+  <script type="module" src="/js/app.js"></script>
 </head>
-<body>
-<header><div class="wrap bar">
-<a class="brand" href="/" aria-label="Krikbuzz Live home"><i></i>Krikbuzz<span>Live</span></a>
-<nav><a href="/" aria-current="page">Match centre</a><button id="ranks" aria-label="Leaderboard"><b data-icon="cup"></b>Leaderboard</button></nav>
-<div class="account"><button id="simulate" hidden>+ Ball</button><button id="auth">Sign in</button></div>
-</div></header>
-<main class="wrap">
-<section class="hero" aria-label="Live match scoreboard">
-<canvas aria-hidden="true" id="stadium" width="1500" height="520"></canvas>
-<div class="info">
-<div class="meta"><strong id="status" role="status">Connecting</strong> T20 <i></i> <span id="innings">Demo match</span> <i></i> Simulated</div>
-<div class="team"><div id="crest" class="crest"></div><h1 id="bat">Loading match…</h1></div>
-<div class="score" role="status" aria-atomic="true"><strong id="score">–</strong><span id="overs"></span></div>
-<div id="opponent"></div>
-</div>
-<div class="strip"><div id="recent"><span>This over</span><div id="balls" role="group" aria-label="Deliveries in this over"></div></div><div id="rate">CRR <strong id="crr">–</strong></div></div>
-</section>
-<div class="tools"><button id="voice" aria-pressed="false">Listen</button><button id="alerts" aria-pressed="false">Wicket alerts</button><button id="install" hidden>Install app</button><span id="saved"></span></div><p id="feedback" role="status"></p>
-<div id="notice" role="status"></div>
-<div class="columns">
-<section class="panel content">
-<div class="tabs" role="group" aria-label="Match views">
-<button data-view="feed" aria-pressed="true">Commentary</button>
-<button data-view="card">Scorecard</button>
-<button data-view="chat">Fan chat</button>
-<button class="mobile" data-view="predict">Predict</button>
-<button class="mobile" data-view="ask">Ask AI</button>
-</div>
-<section id="feed"><div class="feedTop"><h2>Ball by ball</h2><button id="filter" aria-pressed="false">Highlights only <i></i></button></div>
-<div id="summary"></div><div id="rows" role="list"></div></section>
-<section hidden id="card"><h2>Batting scorecard</h2><div id="stats"></div></section>
-<section hidden id="chat"><h2>Fan chat</h2><div id="messages" role="log"></div>
-<form id="post"><input required maxlength="500" aria-label="Chat message" placeholder="Join the conversation…"><button class="primary">Send</button></form><p role="status" id="chatResult"></p></section>
-</section>
-<aside>
-<section class="panel" id="predict">
-<h2><b data-icon="target"></b>Predict the over</h2>
-<p id="window">Waiting for the next over…</p>
-<div id="picks"><button data-bucket="0-5">0–5</button><button data-bucket="6-10">6–10</button><button data-bucket="11+">11+</button></div>
-<button class="primary" id="lock" disabled>Lock prediction</button>
-<small id="prediction" role="status">Exact +10 pts · Adjacent +3 pts</small>
-</section>
-<section class="panel" id="ask">
-<h2><b data-icon="stars"></b>Ask the match</h2>
-<div id="prompts"><button>Top scorer?</button><button>Best bowler?</button><button>Last wicket?</button><button>Partnership?</button><button>Last over?</button><button>Run rate?</button></div>
-<form id="question"><input aria-label="Ask a question" placeholder="Ask about this match…" maxlength="300" required><button class="primary" aria-label="Send question" data-icon="arrow"></button></form>
-<div class="speech"><button id="mic" aria-pressed="false">Ask by voice</button><button id="read" hidden>Read answer</button></div>
-<p id="answer" role="status"></p>
-</section>
-</aside>
-</div>
-</main>
-<dialog id="modal" aria-labelledby="heading"><button aria-label="Close" id="close">×</button><h2 id="heading"></h2>
-<form id="login"><label id="nameLabel" hidden>Name<input name="name" autocomplete="name" maxlength="80"></label>
-<label>Email<input type="email" name="email" autocomplete="email" required></label>
-<label>Password<input type="password" name="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
-<button class="primary" id="submit">Sign in</button><button type="button" id="switch">New here? Create an account</button><p role="alert" id="error"></p></form>
-<div id="ranking"></div><button class="primary" id="logout">Sign out</button></dialog>
-</body></html>
+<body data-view="live" data-main="live" data-side="chat">
+  <a class="skip" href="#main">Skip to the match</a>
+
+  <header class="hero" id="hero">
+    <div class="bar">
+      <a class="brand" href="/">Krikbuzz Live</a>
+      <button class="ghost" id="alerts" type="button" aria-pressed="false">Wicket alerts</button>
+      <button class="ghost" id="account-button" type="button">Sign in</button>
+    </div>
+    <svg class="ground" id="ground" viewBox="0 0 400 400" role="img" aria-label="Where each ball of this over went"></svg>
+    <p class="shout" id="shout" aria-hidden="true"></p>
+    <div class="now">
+      <p class="status" id="status" data-state="loading">Loading the match</p>
+      <h1 id="batting">&nbsp;</h1>
+      <p class="score"><strong id="score">&ndash;</strong> <span id="overs"></span></p>
+      <p class="situation" id="situation">&nbsp;</p>
+      <ul class="crease" id="crease"></ul>
+      <div class="over"><span id="over-label">This over</span><ol id="this-over"></ol></div>
+    </div>
+  </header>
+
+  <div class="mini" id="mini" hidden></div>
+
+  <main id="main">
+    <p class="notice" id="notice" role="status" hidden></p>
+    <p class="notice" id="tip" role="status" hidden></p>
+
+    <div class="column main-column">
+      <div class="switch wide-only" role="group" aria-label="Match view">
+        <button type="button" data-go="live">Commentary</button>
+        <button type="button" data-go="card">Scorecard</button>
+      </div>
+
+      <section class="view" id="live" aria-labelledby="live-title">
+        <div class="heading">
+          <h2 id="live-title">Commentary</h2>
+          <div class="tools">
+            <button class="outline" id="install" type="button" hidden>Install app</button>
+            <button class="outline" id="listen" type="button" aria-pressed="false" aria-label="Listen to the commentary">Listen</button>
+          </div>
+          <label class="check"><input type="checkbox" id="key-only"> Wickets and boundaries only</label>
+        </div>
+        <div id="summary"></div>
+        <ol class="feed" id="feed"><li class="empty">The first ball is on its way.</li></ol>
+      </section>
+
+      <section class="view" id="card" aria-labelledby="card-title">
+        <div class="heading"><h2 id="card-title">Scorecard</h2></div>
+        <div id="scorecards"><p class="empty">The scorecard appears with the first ball.</p></div>
+      </section>
+    </div>
+
+    <div class="column side-column">
+      <section class="view" id="predict" aria-labelledby="predict-title">
+        <div class="heading"><h2 id="predict-title">Predict the next over</h2></div>
+        <p id="predict-text">Loading the next over</p>
+        <div class="buckets" id="buckets" role="group" aria-label="Runs in the next over">
+          <button type="button" data-bucket="0-5"><b>0&ndash;5</b> runs</button>
+          <button type="button" data-bucket="6-10"><b>6&ndash;10</b> runs</button>
+          <button type="button" data-bucket="11+"><b>11+</b> runs</button>
+        </div>
+        <p class="hint" id="predict-hint" role="status">10 points for the right answer, 3 for the one next to it.</p>
+      </section>
+
+      <section class="view" id="leaders" aria-labelledby="leaders-title">
+        <div class="heading"><h2 id="leaders-title">Leaderboard</h2></div>
+        <div id="board"></div>
+      </section>
+
+      <div class="switch wide-only" role="group" aria-label="Chat, questions or leaderboard">
+        <button type="button" data-go="chat">Chat</button>
+        <button type="button" data-go="ask">Ask</button>
+        <button type="button" data-go="leaders">Leaderboard</button>
+      </div>
+
+      <section class="view" id="chat" aria-labelledby="chat-title">
+        <div class="heading"><h2 id="chat-title">Fan chat</h2></div>
+        <div class="messages" id="messages" role="log" aria-label="Chat messages" tabindex="0"></div>
+        <form class="line-form" id="chat-form">
+          <label class="sr-only" for="chat-text">Your message</label>
+          <input id="chat-text" maxlength="500" autocomplete="off" placeholder="Say something about the match" required>
+          <button class="solid" type="submit">Send</button>
+        </form>
+        <p class="hint" id="chat-hint" role="status"></p>
+      </section>
+
+      <section class="view" id="ask" aria-labelledby="ask-title">
+        <div class="heading"><h2 id="ask-title">Ask the match</h2></div>
+        <form class="line-form" id="ask-form">
+          <label class="sr-only" for="ask-text">Your question</label>
+          <input id="ask-text" maxlength="300" autocomplete="off" placeholder="Who is the top scorer?" required>
+          <button class="outline" id="mic" type="button" aria-pressed="false">Speak</button>
+          <button class="solid" type="submit">Ask</button>
+        </form>
+        <p class="hint" id="ask-hint" role="status">Answers come only from this match's ball data. Hindi works too.</p>
+        <div class="chips" id="suggestions"></div>
+        <ol class="answers" id="answers" aria-live="polite"></ol>
+      </section>
+    </div>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" data-go="live">Live</button>
+    <button type="button" data-go="card">Scorecard</button>
+    <button type="button" data-go="predict">Predict</button>
+    <button type="button" data-go="chat">Chat</button>
+    <button type="button" data-go="ask">Ask</button>
+  </nav>
+
+  <dialog id="account" aria-labelledby="account-title">
+    <form method="dialog"><button class="close" aria-label="Close">Close</button></form>
+    <div id="signed-out">
+      <h2 id="account-title">Join the match</h2>
+      <form id="guest-form">
+        <label for="guest-name">Your name</label>
+        <input id="guest-name" maxlength="40" autocomplete="nickname" required autofocus>
+        <button class="solid" type="submit">Play as a guest</button>
+      </form>
+      <details>
+        <summary>Use an email account</summary>
+        <form id="email-form">
+          <label for="email">Email</label>
+          <input id="email" type="email" autocomplete="email" required>
+          <label for="password">Password (8 characters or more)</label>
+          <input id="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required>
+          <button class="solid" type="submit" value="login">Sign in</button>
+          <label for="new-name">Name, for a new account</label>
+          <input id="new-name" maxlength="40" autocomplete="nickname">
+          <button class="outline" type="submit" value="signup">Create account</button>
+        </form>
+      </details>
+    </div>
+    <div id="signed-in" hidden>
+      <h2 id="hello"></h2>
+      <button class="outline" id="add-ball" type="button" hidden>Bowl an extra ball</button>
+      <button class="outline" id="sign-out" type="button">Sign out</button>
+    </div>
+    <p class="error" id="account-error" role="alert"></p>
+  </dialog>
+
+  <p class="sr-only" id="announcer" aria-live="polite"></p>
+  <noscript>Krikbuzz Live needs JavaScript to show the live match.</noscript>
+</body>
+</html>

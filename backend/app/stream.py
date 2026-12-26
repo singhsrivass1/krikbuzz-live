@@ -10,6 +10,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from .store import append_ball
 from .chat import save
+from .commentary import Commentary
 from .history import History, newest_seq
 
 
@@ -17,7 +18,8 @@ class Hub:
     def __init__(self, db, histories=None):
         self.db = db
         self.histories = {} if histories is None else histories  # match -> History
-        self.enrich = None
+        self.describe = Commentary().describe  # main.py gives the hub one that also knows the AI's lines
+        self.sum_up = None
         self.relay = self.wickets = None
         self.listeners = defaultdict(set)
         self.chat_writer = asyncio.Lock()
@@ -39,7 +41,7 @@ class Hub:
         return history, await history.catch_up()
 
     async def deliver(self, match="demo"):
-        return await self.commit(self.writer, append_ball, self.db, match)
+        return await self.commit(self.writer, append_ball, self.db, match, None, self.describe)
 
     async def chat(self, match, user, ticket, text, checked_by):
         return await self.commit(self.chat_writer, save, self.db, match, user, ticket, text, checked_by)
@@ -57,8 +59,8 @@ class Hub:
             return event
 
     def publish(self, event):
-        if self.enrich and event.get("type") == "ball":
-            self.enrich(event)
+        if self.sum_up and event.get("highlights"):  # only the last ball of an innings has these
+            self.sum_up(event)
         if self.wickets is not None and event.get("wicket") and event["matchId"] == "demo" and not self.wickets.full():
             self.wickets.put_nowait(event)
         self.fanout(event)

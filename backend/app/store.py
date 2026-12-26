@@ -1,8 +1,9 @@
 """Commit the match projection and corresponding ball event atomically."""
 import json
 from datetime import datetime, timezone
-from .insights import fallback
+from .commentary import Commentary
 from .predictions import locked_match, settle, window
+from .stats import recap
 from .cricket import initial_state, scoreboard, transition, sample_delivery
 
 def seed_demo(db):
@@ -20,7 +21,7 @@ def get_matches(db):
                             "prediction_window": window(state)})
         return matches
 
-def append_ball(db, match_id="demo", delivery=None):
+def append_ball(db, match_id="demo", delivery=None, describe=Commentary().describe):
     with db.transaction(write=True) as conn:
         # SQLite obtains a write lock at BEGIN IMMEDIATE; Postgres locks only this match row.
         row = locked_match(conn, match_id)
@@ -28,8 +29,12 @@ def append_ball(db, match_id="demo", delivery=None):
         seq = row["seq"] + 1
         event.update(type="ball", seq=seq, matchId=match_id, timestamp=datetime.now(timezone.utc).isoformat())
         event["prediction_window"] = window(state)
-        event.update(fallback(event))
+        event.update(describe(event))
         settle(conn, event)
+        if event["scoreboard"]["complete"]:
+            rows = conn.execute("SELECT payload FROM balls WHERE match_id=? AND cycle=? AND innings=? ORDER BY seq",
+                                (match_id, event["cycle"], event["innings"])).fetchall()
+            event.update(recap([json.loads(row["payload"]) for row in rows] + [event]))
         conn.execute("INSERT INTO balls(match_id, seq, cycle, innings, over_number, payload) VALUES (?, ?, ?, ?, ?, ?)",
                      (match_id, seq, event["cycle"], event["innings"], event["over"], json.dumps(event)))
         conn.execute("UPDATE matches SET seq=?, state=? WHERE id=?", (seq, json.dumps(state), match_id))

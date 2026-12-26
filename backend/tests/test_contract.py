@@ -1,3 +1,4 @@
+import re
 import tempfile
 import time
 import unittest
@@ -34,6 +35,37 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/matches/demo/balls?since=0").json(), {"balls":[]})
         self.assertEqual(self.client.get("/api/matches/missing/balls").status_code, 404)
         self.assertEqual(self.client.get("/api/matches/demo/balls?since=-1").status_code, 422)
+
+    def test_page_is_never_stale_and_only_runs_our_own_scripts(self):
+        for path in ("/", "/js/app.js", "/sw.js"):
+            response = self.client.get(path)
+            self.assertEqual((response.status_code, response.headers["cache-control"]), (200, "no-cache"), path)
+            self.assertIn("default-src 'self'", response.headers["content-security-policy"], path)
+        self.assertNotIn("content-security-policy", self.client.get("/api/matches").headers)
+        self.assertNotIn("content-security-policy", self.client.get("/docs").headers)
+
+    def test_page_files_are_compressed_and_sent_only_when_they_changed(self):
+        packed = self.client.get("/style.css", headers={"accept-encoding": "gzip"})
+        plain = self.client.get("/style.css", headers={"accept-encoding": "identity"})
+        self.assertEqual((packed.headers["content-encoding"], packed.headers["content-type"]), ("gzip", "text/css; charset=utf-8"))
+        self.assertNotIn("content-encoding", plain.headers)
+        self.assertEqual(packed.text, plain.text)
+        self.assertLess(int(packed.headers["content-length"]) * 2, int(plain.headers["content-length"]))
+        again = self.client.get("/style.css", headers={"if-none-match": packed.headers["etag"]})
+        self.assertEqual((again.status_code, again.content), (304, b""))
+        head = self.client.head("/")
+        self.assertEqual((head.status_code, head.content, self.client.get("/index.html").text), (200, b"", self.client.get("/").text))
+        for path in ("/app.py", "/js/", "/../app/main.py", "/js/unknown.js"):
+            self.assertEqual(self.client.get(path).status_code, 404, path)
+
+    def test_the_offline_copy_has_every_file_of_the_page(self):
+        """The service worker saves a list of files. One that is missing, or misspelt, would break the page offline."""
+        web = Path(__file__).resolve().parent.parent / "web"
+        worker = (web / "sw.js").read_text()
+        for script in (web / "js").glob("*.js"):
+            self.assertIn(f'"{script.stem}"', worker)
+        for path in re.findall(r'"(/[\w./-]*)"', worker.split("self.addEventListener")[0]):
+            self.assertEqual(self.client.get(path).status_code, 200, path)
 
     def test_signup_login_and_duplicate_rejection(self):
         response = self.signup()

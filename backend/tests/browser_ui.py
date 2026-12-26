@@ -1,4 +1,8 @@
-"""End-to-end browser checks using an isolated server and synthetic provider."""
+"""Use the page like a fan would, in a real browser: python -m tests.browser_ui chromium
+
+It starts its own server with a fake AI, so no key and no internet are needed.
+Run it with webkit as well, which is Safari's engine.
+"""
 import json
 import socket
 import sys
@@ -9,175 +13,262 @@ from unittest.mock import patch
 
 import httpx
 import uvicorn
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import expect, sync_playwright
 
+from app.commentary import Commentary
 from app.config import Settings
 from app.main import create_app
-from app.store import seed_demo, append_ball
-from tests.test_chat import verdict
-from tests.test_insights import lines, reply
+from app.store import append_ball, seed_demo
+from tests.fake_ai import FakeAI
+
+PHONES, LAPTOPS = (320, 360, 390, 430, 768, 999), (1000, 1024, 1280, 1440, 1920)
+ADMIN = {"email": "admin@example.test", "password": "fixture-admin-password"}
+
+# Runs before the page's own scripts: remembers every socket, and stands in for the microphone and the loudspeaker.
+STAND_INS = """
+window.sockets = [];
+window.WebSocket = class extends WebSocket { constructor(url) { super(url); sockets.push(this); } };
+window.SpeechRecognition = class {
+  start() { setTimeout(() => { this.onresult({ results: [[{ transcript: "what is the score" }]] }); this.onend(); }, 100); }
+  stop() {}
+};
+window.spoken = [];
+if (window.speechSynthesis) Object.getPrototypeOf(speechSynthesis).speak = (voice) => spoken.push(voice.text);
+"""
+# Delivers a wicket to the service worker as a push service would, and returns the notification it shows.
+WICKET_PUSH = """async () => {
+  let shown;
+  const registration = self.registration, original = registration.showNotification;
+  registration.showNotification = async (title, options) => { shown = [title, options.body, options.tag]; };
+  try {
+    const event = new PushEvent("push", { data: JSON.stringify({ seq: 42, body: "Demo 44/1" }) });
+    let work;
+    event.waitUntil = (promise) => { work = promise; };
+    self.dispatchEvent(event);
+    await work;
+  } finally { registration.showNotification = original; }
+  return shown;
+}"""
 
 
-def provider(req):
-    data = json.loads(req.content)
-    if "cricket editor" not in data["messages"][0]["content"]:
-        return verdict(False)
-    facts = json.loads(data["messages"][1]["content"])
-    if "outcome" in facts:
-        return lines()
-    return reply([0] if "question" in facts else [0,1,2])
+def ai_reply(system, facts):
+    if "Classify" in system:
+        return {"block": False}
+    return {"lookups": []} if "lookups" in facts else {"picks": [0, 1, 2]}
 
 
-def exercise(server_url, engine):
-    with sync_playwright() as p, httpx.Client(base_url=server_url, trust_env=False) as api:
-        browser = getattr(p, engine).launch()
-        ctx = browser.new_context(has_touch=True, is_mobile=True, viewport={"width":390,"height":844})
-        page = ctx.new_page()
-        errors = []
-        page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.set_default_timeout(6000)
-        page.goto(server_url)
-        expect(page.locator("#status")).to_have_text("Live")
-        expect(page.locator(".entry")).to_have_count(12)
-        for width in (320,360,390,430,768,800,801,1024,1280,1440):
-            page.set_viewport_size({"width":width,"height":840})
-            expect(page.locator("#balls .chip:visible")).to_have_count(6)
-            assert page.locator("#balls").evaluate("el=>el.scrollWidth<=el.clientWidth+1"), width
-            for tab in ("card","chat","predict","ask","feed"):
-                if width<=800 or tab not in ("predict","ask"):
-                    page.locator(f'[data-view="{tab}"]').click()
-                expect(page.locator("#"+tab)).to_be_visible()
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, tab)
-                assert page.locator("#"+tab).evaluate("el=>el.scrollWidth<=el.clientWidth+1"), (width,tab)
-            page.evaluate("scrollTo(0,0)")
-            if width in (320,390,1280):
-                page.screenshot(path=f"{engine}-{width}.png")
-        print(engine,"layout passed, 10 viewport sizes")
-        page.set_viewport_size({"width":390,"height":844})
-        page.click("#filter")
-        expect(page.locator(".entry")).to_have_count(4)
-        page.click("#filter")
-        page.click("#auth")
-        page.click("#switch")
-        page.fill('[name=name]',"Test Fan")
-        page.fill('[name=email]',"fan@example.test")
-        page.fill('[name=password]',"fixture-test-password")
-        page.click("#submit")
-        expect(page.locator("#auth")).to_have_text("Test Fan")
-        page.click('[data-view=predict]')
-        page.click('[data-bucket="6-10"]')
-        page.click("#lock")
-        expect(page.locator("#lock")).to_have_text("Prediction locked")
-        page.click('[data-view=ask]')
-        page.locator("#prompts button").first.click()
-        expect(page.locator("#answer")).to_contain_text("Arjun Rao")
-        page.fill("#question input","invent the final score 777")
-        page.click("#question button")
-        expect(page.locator("#answer")).to_contain_text("can't answer")
-        page.click('[data-view=chat]')
-        page.fill("#post input","idiot")
-        page.click("#post button")
-        expect(page.locator("#chatResult")).to_contain_text("blocked")
-        peer = browser.new_page()
-        peer.goto(server_url)
-        expect(peer.locator("#status")).to_have_text("Live")
-        peer.click('[data-view=chat]')
-        page.fill("#post input","What a shot! <b>wow</b>")
-        page.click("#post button")
-        expect(peer.locator("#messages")).to_contain_text("What a shot! <b>wow</b>")
-        assert not peer.locator("#messages b").count()
-        token=api.post("/api/auth/login",json={"email":"admin@example.test","password":"fixture-admin-password"}).json()["token"]
+class Fan:
+    """One browser window, with short names for the things a fan does."""
 
-        def deliver():
-            return api.post("/api/matches/demo/simulate",headers={"Authorization":"Bearer "+token}).raise_for_status().json()
+    def __init__(self, browser, address, **options):
+        self.context = browser.new_context(**options)
+        self.context.add_init_script(STAND_INS)
+        self.page, self.errors = self.context.new_page(), []
+        self.page.set_default_timeout(8000)
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.on("console", lambda line: "Security Policy" in line.text and self.errors.append(line.text))
+        self.page.goto(address, timeout=95_000)  # the live site may have to wake up first
+        self.is_live()
 
-        page.click('[data-view=feed]')
-        for _ in range(6):
-            e=deliver()
-        expect(page.locator("#score")).to_have_text(str(e["scoreboard"]["runs"])+"/0")
-        expect(page.locator(".entry").first).to_contain_text("AI commentary")
-        page.click("#ranks")
-        expect(page.locator("#ranking")).to_contain_text("Test Fan")
-        expect(page.locator("#ranking td").last).to_have_text("10")
-        page.keyboard.press("Escape")
-        # Capture the reconnect cursor while three deliveries are committed.
-        page.evaluate("""() => {
-          const Original=window.WebSocket
-          window.WebSocket=class extends Original {constructor(url){super(url);window.lastURL=url}}
-          socket.close()
-        }""")
-        expect(page.locator("#status")).to_have_text("Retrying")
-        for _ in range(3):
-            deliver()
-        expect(page.locator("#status")).to_have_text("Live")
-        expect(page.locator(".entry")).to_have_count(21)
-        assert page.evaluate("cursor===21 && new Set(history.map(x=>x.seq)).size===21")
-        assert "since=18" in page.evaluate("window.lastURL")
+    def is_live(self):
+        expect(self.page.locator("#status")).to_have_attribute("data-state", "live", timeout=95_000)
+
+    def go(self, view):
+        self.page.locator(f"[data-go={view}]:visible").click()
+
+    def balls(self):
+        return [int(name.removeprefix("ball-")) for name in
+                self.page.evaluate("[...document.querySelectorAll('#feed li[id]')].map((row) => row.id)")]
+
+    def sees_balls(self, count):
+        expect(self.page.locator("#feed li[id]")).to_have_count(count)
+        assert self.balls() == list(range(count, 0, -1)), self.balls()
+
+    def ask(self, question):
+        self.page.fill("#ask-text", question)
+        self.page.click("#ask-form [type=submit]")
+
+    def say(self, text):
+        self.page.fill("#chat-text", text)
+        self.page.click("#chat-form button")
+
+    def sign_in(self, email, password, new_name=None):
+        self.page.click("#account-button")
+        self.page.click("#account summary")
+        self.page.fill("#email", email)
+        self.page.fill("#password", password)
+        self.page.fill("#new-name", new_name or "")
+        self.page.click(f"#email-form [value={'signup' if new_name else 'login'}]")
+        expect(self.page.locator("#account")).to_be_hidden()
+
+
+def check_layout(fan, engine):
+    page = fan.page
+    for width in PHONES + LAPTOPS:
+        page.set_viewport_size({"width": width, "height": 720})
+        for view in ("card", "chat", "ask", "live", *(["predict"] if width in PHONES else ["leaders"])):
+            fan.go(view)
+            expect(page.locator(f"#{view}")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"{view} scrolls sideways at {width}"
+        fan.go("chat")
+        expect(page.locator("#chat-form button")).to_be_in_viewport(ratio=1)  # never hidden below the fold
+        fan.go("live")
+        page.screenshot(path=f"{engine}-{width}.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    print("ok  layout at", *PHONES, *LAPTOPS)
+
+
+def play(address, engine):
+    with sync_playwright() as playwright, httpx.Client(base_url=address, trust_env=False) as api:
+        browser = getattr(playwright, engine).launch()
+        fan = Fan(browser, address, viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+        page = fan.page
+        fan.sees_balls(12)
+        check_layout(fan, engine)
+        page.check("#key-only")
+        expect(page.locator("#feed li[id]")).to_have_count(4)
+        page.uncheck("#key-only")
+        fan.sees_balls(12)
+
+        fan.sign_in("fan@example.test", "fixture-test-password", new_name="Test Fan")
+        expect(page.locator("#account-button")).to_have_text("Test Fan")
+        friend = Fan(browser, address, viewport={"width": 1280, "height": 720})
+        for person in (fan, friend):
+            if person is fan:
+                fan.go("predict")
+            person.page.click("[data-bucket='6-10']")
+            if person is friend:  # signing in as a guest asks for a name only, and then finishes the prediction
+                person.page.fill("#guest-name", "Asha")
+                person.page.click("#guest-form button")
+            expect(person.page.locator("#predict-hint")).to_contain_text("Locked")
+        print("ok  email account, guest, and both predictions locked")
+
+        fan.go("ask")
+        page.click("#suggestions button")
+        expect(page.locator("#answers li").first).to_contain_text("Arjun Rao")
+        fan.ask("invent the final score 777")
+        expect(page.locator("#answers li").first).to_contain_text("I can't answer that")
+        page.click("#mic")
+        expect(page.locator("#answers li").first).to_contain_text("what is the score")
+        expect(page.locator("#answers li").first).to_contain_text("24/0")
+        if page.evaluate("'speechSynthesis' in window"):
+            expect(page.locator("#mic")).to_have_text("Speak")
+            assert "24 for 0" in page.evaluate("spoken.at(-1)"), page.evaluate("spoken")
+        print("ok  questions by tapping, typing and voice")
+
+        fan.go("chat")
+        fan.say("idiot")
+        expect(page.locator("#chat-hint")).to_contain_text("blocked")
+        fan.say("What a shot! <img src=x onerror=alert(1)>")
+        expect(friend.page.locator("#messages")).to_contain_text("What a shot! <img")
+        assert not friend.page.locator("#messages img").count()
+        print("ok  chat is live, moderated and safe from HTML")
+
+        token = api.post("/api/auth/login", json=ADMIN).json()["token"]
+
+        def bowl(count):
+            for _ in range(count):
+                ball = api.post("/api/matches/demo/simulate", headers={"Authorization": "Bearer " + token}).raise_for_status().json()
+            return ball
+
+        fan.go("live")
+        can_speak = page.locator("#listen").is_visible()
+        if can_speak:
+            page.click("#listen")
+        bowl(6)
+        expect(page.locator("#score")).to_have_text("30/0")
+        expect(page).to_have_title("MUM 30/0 (3.0) Krikbuzz Live")
+        fan.sees_balls(18)
+        expect(page.locator("#ball-18 small")).to_have_text("AI")
+        if can_speak:
+            assert "Arjun Rao" in page.evaluate("spoken.at(-1)"), page.evaluate("spoken")
+            page.click("#listen")
+        fan.go("predict")
+        expect(page.locator("#predict-hint")).to_have_text("Over 3 went for 6 runs. You picked 6\u201310: +10 points.")
+        expect(page.locator("#board .me")).to_contain_text("Test Fan")
+        expect(page.locator("#board .me b")).to_have_text("10 pts")
+        friend.go("leaders")
+        expect(friend.page.locator("#board .me")).to_contain_text("Asha")
+        print("ok  live balls, result of the prediction, leaderboard")
+
+        fan.go("live")
+        page.evaluate("sockets.at(-1).close()")
+        expect(page.locator("#status")).to_have_attribute("data-state", "reconnecting")
+        bowl(3)
+        fan.is_live()
+        fan.sees_balls(21)
+        assert "since=18" in page.evaluate("sockets.at(-1).url")
         page.reload()
-        expect(page.locator("#auth")).to_have_text("Test Fan")
-        expect(page.locator(".entry")).to_have_count(21)
-        page.click("#auth")
-        page.click("#logout")
-        page.click("#auth")
-        page.fill("[name=email]","admin@example.test")
-        page.fill("[name=password]","fixture-admin-password")
-        page.click("#submit")
-        page.set_viewport_size({"width":320,"height":760})
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.click("#simulate")
-        expect(page.locator(".entry")).to_have_count(22)
-        with patch("app.store.sample_delivery",return_value={"wicket":True}):
-            for _ in range(10):
-                deliver()
-        expect(page.locator("#summary p")).to_have_count(3)
-        expect(page.locator("#summary")).to_contain_text("AI")
-        if engine=="chromium":
-            page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
-            page.evaluate("""() => {
-              window.SpeechRecognition=class {start(){
-                this.onresult({results:[[{transcript:'What is the score?'}]]})
-                this.onend()
-              }}
-            }""")
-            page.click('[data-view=ask]')
-            page.click('#mic')
-            expect(page.locator('#answer')).to_contain_text('Ball #')
-            page.click('[data-view=card]')
-            saved=page.locator('#score').inner_text()
-            ctx.set_offline(True)
+        fan.is_live()
+        fan.sees_balls(21)
+        expect(page.locator("#account-button")).to_have_text("Test Fan")
+        print("ok  no ball lost after a dropped connection, still signed in after a reload")
+
+        page.click("#account-button")
+        page.click("#sign-out")
+        fan.sign_in(**ADMIN)
+        page.click("#account-button")
+        page.click("#add-ball")
+        fan.sees_balls(22)
+        page.keyboard.press("Escape")
+        with patch("app.store.sample_delivery", return_value={"wicket": True}):
+            last = bowl(10)
+        expect(page.locator("#summary li")).to_have_count(3)
+        expect(page.locator("#summary")).to_contain_text("picked by AI")
+        expect(page.locator("#situation")).to_have_text(f"Innings over. Target {last['scoreboard']['runs'] + 1}")
+        print("ok  admin's extra ball, end of the innings and its highlights")
+
+        # From here the page has added two innings and the start of a new match by itself. Is it still right?
+        with patch("app.store.sample_delivery", return_value={"bat_runs": 6, "zone": "long-on"}):
+            bowl(2)
+        with patch("app.store.sample_delivery", return_value={"wicket": True, "zone": "cover"}):
+            assert bowl(10)["result"].startswith("Mumbai Meteors won by")
+        bowl(8)
+        expect(page.locator("#overs")).to_have_text("1.2 overs")
+        expect(page.locator("#summary h3")).to_have_text("Last innings: Delhi Falcons")
+        expect(page.locator("#summary small")).to_contain_text("picked by AI")
+        ours = page.evaluate("import('/js/match.js').then(({ match }) => match.info)")
+        servers = {key: value for key, value in api.get("/api/matches/demo/scorecard").json().items() if key != "balls"}
+        assert ours == servers, [(key, ours.get(key), servers[key]) for key in servers if ours.get(key) != servers[key]]
+        last = api.get("/api/matches/demo/balls?since=0").json()["balls"][-1]
+        print("ok  after a whole match, the page's own scorecard equals the server's")
+
+        if engine == "chromium":
+            page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+            assert fan.context.service_workers[0].evaluate(WICKET_PUSH) == ["Wicket!", "Demo 44/1", "wicket-42"]
+            time.sleep(1.2)  # the page saves the scorecard once a second
+            fan.context.set_offline(True)
             page.reload()
-            page.click('[data-view=card]')
-            expect(page.locator('#score')).to_have_text(saved)
-            expect(page.locator('#stats table')).to_be_visible()
-            expect(page.locator('#status')).to_have_text('Offline')
-            ctx.set_offline(False)
-            expect(page.locator('#status')).to_have_text('Live')
-        assert not errors,errors
-        print(engine,"auth, predictions, leaderboard, chat, Q&A, live score, replay, summary passed")
+            expect(page.locator("#status")).to_have_text("You're offline")
+            fan.go("card")
+            expect(page.locator("#scorecards table").first).to_contain_text("Arjun Rao")
+            expect(page.locator("#score")).to_have_text(f"{last['scoreboard']['runs']}/{last['scoreboard']['wickets']}")
+            fan.context.set_offline(False)
+            fan.is_live()
+            print("ok  wicket alert, and the scorecard opens without a network")
+        assert not fan.errors + friend.errors, fan.errors + friend.errors
         browser.close()
 
 
-if __name__=="__main__":
-    with tempfile.TemporaryDirectory() as folder, socket.socket() as sock:
-        sock.bind(("127.0.0.1",0))
-        settings=Settings(sqlite_path=folder+"/test.db",simulator_enabled=False,groq_key="fixture",
-                          admin_email="admin@example.test",admin_password="fixture-admin-password")
-        app=create_app(settings,moderation_transport=httpx.MockTransport(provider))
-        db=app.state.db
-        db.initialize()
-        seed_demo(db)
-        for runs in [6,4,0,2,0,0]*2:
-            append_ball(db,delivery={"bat_runs":runs})
-        server=uvicorn.Server(uvicorn.Config(app,log_level="warning"))
-        thread=threading.Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True)
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        app = create_app(Settings(sqlite_path=f"{folder}/test.db", simulator_enabled=False, groq_key="fixture",
+                                  admin_email=ADMIN["email"], admin_password=ADMIN["password"]),
+                         moderation_transport=httpx.MockTransport(FakeAI(ai_reply)))
+        app.state.db.initialize()
+        seed_demo(app.state.db)
+        Commentary(app.state.db).save("one", ["{batter} takes a quick single off {bowler}, smart running."])  # as if the AI wrote it earlier
+        for runs in [6, 4, 0, 2, 0, 0] * 2:
+            append_ball(app.state.db, delivery={"bat_runs": runs})
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
+        while not server.started:
+            time.sleep(0.05)
         try:
-            for _ in range(100):
-                if server.started:
-                    break
-                time.sleep(.05)
-            with patch("app.store.sample_delivery",return_value={"bat_runs":1}):
-                exercise(f"http://127.0.0.1:{sock.getsockname()[1]}",sys.argv[1])
+            with patch("app.store.sample_delivery", return_value={"bat_runs": 1}):
+                play(f"http://localhost:{sock.getsockname()[1]}", sys.argv[1] if len(sys.argv) > 1 else "chromium")
         finally:
-            server.should_exit=True
+            server.should_exit = True
             thread.join(10)

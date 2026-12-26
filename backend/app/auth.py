@@ -52,7 +52,7 @@ def create_user(db, email, password, name, role="fan"):
                               "ON CONFLICT(email) DO NOTHING",
                               (uid, email.lower().strip(), name.strip(), encoded, role))
         if cursor.rowcount != 1:
-            raise HTTPException(409, "Email already registered")
+            raise HTTPException(409, "This email already has an account. Sign in instead.")
         return {"id": uid, "email": email.lower().strip(), "name": name.strip(), "role": role}
 
 def login(db, email, password, wrong_passwords=None):
@@ -64,7 +64,7 @@ def login(db, email, password, wrong_passwords=None):
     if not row or not valid:
         if wrong_passwords:
             wrong_passwords.add(email)
-        raise HTTPException(401, "Invalid email or password")
+        raise HTTPException(401, "Wrong email or password.")
     if row["password_hash"].startswith("pbkdf2_sha256$"):
         encoded = hash_password(password)
         with db.transaction(write=True) as conn:

@@ -38,7 +38,9 @@ like death bowling. Return only a JSON object with one boolean field named block
 LOOKALIKES = str.maketrans("@4031!5$7", "aaoeiisst")
 ABUSE = re.compile(
     r"f+u+c+k+|motherf|bitch|asshole|bastard|\bcunt|\bslut|\bwhore|\bidiots?\b|\bmorons?\b|retard|\bnigg|\bfag|"
-    r"chutiy|madarch|bhenc|behench|bhosd|gaand|\bgandu|harami|\bkamin[ae]|randi\b|\bmc bc\b|"
+    r"chutiy|madarch|bhenc|behench|bhosd|\bbsdk\b|gaand|\bgandu|\blodu\b|\blund\b|\bla[uv]d[aei]\b|haram(?:i|khor|zad)|\bkamin[ae]|"
+    r"randi\b|\bmc bc\b|\bkutt[aei]\b|\bkutiya\b|\bsaal[ae]\b|\bteri (?:maa|ma|behen|behan)\b|"
+    r"\bf\*+|\bfu?c?k\b|go to hell|\b(?:you|u) suck\b|\bi(?:'ll| will)\b.{0,20}\bhurt (?:you|u)\b|"
     r"kill (?:you|yourself|urself|your family)|\bkys\b|(?:go|should) die|"
     r"(?:rape|stab|shoot|beat up|find and hurt) (?:you|u|her|him|them)\b|"
     r"\b(?:you|u|ur|you're|youre)\b.{0,20}\b(?:stupid|dumb|pathetic|worthless|loser|trash|garbage|scum)\b")
@@ -71,7 +73,7 @@ async def moderate(client, settings, text):
         if blocked is None:
             return "filter"
     if blocked:
-        raise HTTPException(422, "Abusive message blocked")
+        raise HTTPException(422, "This message was blocked. Please keep the chat friendly.")
     approved[form] = True
     if len(approved) > 500:
         approved.popitem(last=False)
@@ -127,7 +129,7 @@ def reserve(db, match, uid):
                            (uid,)).fetchone()
         if row["n"] >= 5:
             wait = max(1, math.ceil((row["oldest"]+10000-now)/1000))
-            raise HTTPException(429, "Five messages per ten seconds", headers={"Retry-After": str(wait)})
+            raise HTTPException(429, "You can send five messages in ten seconds. Wait a moment.", headers={"Retry-After": str(wait)})
         conn.execute("INSERT INTO chat_slots(ticket,user_id,stamp) VALUES (?,?,?)", (ticket, uid, now))
     return ticket
 

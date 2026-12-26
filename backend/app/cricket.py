@@ -7,7 +7,18 @@ TEAMS = {
     "Delhi Falcons": ["Aditya Malik", "Krish Verma", "Vihaan Gupta", "Rehan Khan", "Aryan Sethi", "Dhruv Batra", "Om Saxena", "Sahil Rana", "Rishi Jain", "Jay Bose", "Parth Gill"],
 }
 TEAM_NAMES = list(TEAMS)
+LOOKS = {"Mumbai Meteors": {"short": "MUM", "colour": "#D2381C"}, "Delhi Falcons": {"short": "DEL", "colour": "#00747A"}}
 OVERS = 20
+# Where the simulator lets the ball go, by the runs it brings. The page draws it on the ground.
+ZONES = {
+    0: ["mid-off", "the bowler", "point", "cover"],
+    1: ["square leg", "long-on", "fine leg", "third man", "long-off"],
+    2: ["deep mid-wicket", "deep cover", "third man", "deep square leg"],
+    3: ["extra cover", "deep mid-wicket"],
+    4: ["extra cover", "mid-wicket", "point", "fine leg", "long-off", "square leg"],
+    6: ["long-on", "deep mid-wicket", "fine leg", "third man", "extra cover"],
+}
+CATCHES = ["long-on", "deep cover", "deep mid-wicket", "point", "cover", "third man", None, None, None]  # None: bowled
 
 def initial_state(cycle=1, innings=1, first_innings=None):
     batting = TEAM_NAMES[innings - 1]
@@ -33,7 +44,17 @@ def scoreboard(state):
         "batters": deepcopy(state["batters"]),
     }
 
-def transition(state, *, bat_runs=0, extra=None, wicket=False):
+def result_text(board):
+    """How a finished match ended, or None."""
+    if not board["complete"] or board["innings"] == 1:
+        return None
+    margin = board["runs"] - board["first_innings"]
+    if margin == 0:
+        return "The match was tied"
+    count, unit = (10 - board["wickets"], "wicket") if margin > 0 else (-margin, "run")
+    return f"{board['batting_team' if margin > 0 else 'bowling_team']} won by {count} {unit}{'' if count == 1 else 's'}"
+
+def transition(state, *, bat_runs=0, extra=None, wicket=False, zone=None):
     """Return new state and immutable event fields. Wides/no-balls do not advance overs."""
     if bat_runs not in (0, 1, 2, 3, 4, 6) or extra not in (None, "wide", "no_ball"):
         raise ValueError("Invalid delivery")
@@ -80,15 +101,23 @@ def transition(state, *, bat_runs=0, extra=None, wicket=False):
         "batter": striker, "bowler": TEAMS[state["bowling_team"]][6 + over % 5],
         "runs": runs, "bat_runs": bat_runs, "extra": extra, "legal": legal, "wicket": wicket,
         "over_finished": over_complete or state["complete"], "over_runs": total_over_runs,
+        "crease": [names[state["striker"]], names[state["non_striker"]]],  # who bats next, striker first
         "scoreboard": scoreboard(state),
     }
+    if zone:
+        event["zone"] = zone
+    if wicket:
+        event["how_out"] = f"caught at {zone} off {event['bowler']}" if zone else f"bowled by {event['bowler']}"
+    if result := result_text(event["scoreboard"]):
+        event["result"] = result
     return state, event
 
 def sample_delivery():
     outcome = random.choices(["dot", "one", "two", "three", "four", "six", "wicket", "wide", "no_ball"],
                              weights=[25, 31, 12, 2, 16, 6, 5, 2, 1])[0]
     if outcome == "wicket":
-        return {"wicket": True}
+        return {"wicket": True, "zone": random.choice(CATCHES)}
     if outcome in ("wide", "no_ball"):
         return {"extra": outcome}
-    return {"bat_runs": {"dot": 0, "one": 1, "two": 2, "three": 3, "four": 4, "six": 6}[outcome]}
+    runs = {"dot": 0, "one": 1, "two": 2, "three": 3, "four": 4, "six": 6}[outcome]
+    return {"bat_runs": runs, "zone": random.choice(ZONES[runs])}

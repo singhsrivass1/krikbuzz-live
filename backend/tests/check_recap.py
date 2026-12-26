@@ -1,31 +1,28 @@
-"""Check a real completed innings and its stored, model-selected highlights."""
+"""On the live site: the AI chose highlights for a real innings, and code can prove every one: python -m tests.check_recap"""
 import asyncio
+
 import httpx
-from app.insights import highlights
+
+SITE = "https://krikbuzz-live-nfux.onrender.com"
 
 
 async def verify():
-    async with httpx.AsyncClient(base_url="https://krikbuzz-live-nfux.onrender.com",timeout=80) as api:
-        path="/api/matches/demo"
-        async def get(url):
-            return (await api.get(path+url)).raise_for_status().json()
-
-        for _ in range(23):
-            recaps=(await get("/summaries"))["summaries"]
-            for item in recaps:
-                if item["summary_source"]!="groq_selection":
+    async with httpx.AsyncClient(base_url=SITE + "/api/matches/demo", timeout=80) as api:
+        for _ in range(23):  # an innings takes about five minutes
+            for item in (await api.get("/summaries")).raise_for_status().json()["summaries"]:
+                if item["summary_source"] == "fallback":
                     continue
-                seq=item["ball_seq"]
-                event=(await get("/balls?since="+str(seq-1)))["balls"][0]
-                assert event["seq"]==seq and event["scoreboard"]["complete"]
-                facts=highlights(event["scoreboard"])
-                picks=item["summary"]
-                assert len(picks)==len(set(picks))==3 and set(picks)<=set(facts) and facts[0] in picks
-                print("Verified stored Groq selection",seq,picks,flush=True)
+                ball = (await api.get(f"/balls?since={item['ball_seq'] - 1}")).raise_for_status().json()["balls"][0]
+                if "highlights" not in ball:
+                    continue  # stored by the version before 26 December
+                assert ball["seq"] == item["ball_seq"] and ball["scoreboard"]["complete"]
+                assert len(set(item["summary"])) == 3 and set(item["summary"]) <= set(ball["highlights"])
+                assert ball["highlights"][0] in item["summary"]
+                print("ok  chosen by the AI", item["summary_source"], item["summary"], "from", len(ball["highlights"]), "facts")
                 return
             await asyncio.sleep(16)
-        raise AssertionError("No recent model-selected recap found")
+        raise AssertionError("No innings with highlights chosen by the AI")
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     asyncio.run(verify())

@@ -43,14 +43,24 @@ def submit(db, match, user, body):
         target = window(json.loads(row["state"]))
         if (body.innings != target["innings"] or body.over != target["over"]
                 or body.cycle not in (None, target["cycle"])):
-            raise HTTPException(409, "Prediction window closed or not yet open")
+            raise HTTPException(409, "This over has started or is not open yet. Predict the next one.")
         result = conn.execute(
             """INSERT INTO predictions(match_id,cycle,innings,over_number,user_id,bucket,accepted_seq)
                VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
             (match, target["cycle"], body.innings, body.over, user, body.bucket, row["seq"]))
         if result.rowcount != 1:
-            raise HTTPException(409, "Already predicted this over")
+            raise HTTPException(409, "You have already predicted this over.")
         return {**target, "bucket": body.bucket, "accepted_seq": row["seq"]}
+
+
+def my_predictions(db, match, user):
+    """A fan's newest predictions, with points once the over is finished."""
+    with db.transaction() as conn:
+        rows = conn.execute(
+            """SELECT cycle,innings,over_number,bucket,points,voided FROM predictions WHERE match_id=? AND user_id=?
+               ORDER BY cycle DESC,innings DESC,over_number DESC LIMIT 20""", (match, user)).fetchall()
+    return [{"cycle": row["cycle"], "innings": row["innings"], "over": row["over_number"], "bucket": row["bucket"],
+             "points": row["points"], "void": bool(row["voided"])} for row in rows]
 
 
 def leaders(conn, match, cycle):
@@ -62,6 +72,14 @@ def leaders(conn, match, cycle):
     return [dict(row) for row in rows.fetchall()]
 
 
+def standings(conn, match, cycle):
+    """Points in the match being played. Until its first points, the final table of the match before."""
+    rows = leaders(conn, match, cycle)
+    if not rows and (final := leaders(conn, match, cycle - 1)):
+        return {"cycle": cycle - 1, "leaderboard": final}
+    return {"cycle": cycle, "leaderboard": rows}
+
+
 def leaderboard(db, match):
     with db.transaction() as conn:
         if conn.postgres:
@@ -69,8 +87,7 @@ def leaderboard(db, match):
         row = conn.execute("SELECT seq,state FROM matches WHERE id=?", (match,)).fetchone()
         if row is None:
             raise KeyError(match)
-        cycle = json.loads(row["state"])["cycle"]
-        return {"cycle": cycle, "seq": row["seq"], "leaderboard": leaders(conn, match, cycle)}
+        return {"seq": row["seq"], **standings(conn, match, json.loads(row["state"])["cycle"])}
 
 
 def settle(conn, event):
@@ -89,6 +106,5 @@ def settle(conn, event):
                          AND innings=? AND over_number>? AND points IS NULL""",
                          (match, cycle, event["innings"], event["over"]))
         event["result_bucket"] = actual
-        event["leaderboard"] = leaders(conn, match, cycle)
-    elif cycle > 1 and event["innings"] == 1 and event["over"] == 0 and event["ball"] == 1:
-        event["leaderboard"] = []
+        if rows := leaders(conn, match, cycle):
+            event["leaderboard"] = rows

@@ -73,8 +73,20 @@ class PredictionTests(unittest.TestCase):
         with self.db.transaction() as c:
             self.assertEqual(c.execute("SELECT voided FROM predictions WHERE over_number=1").fetchone()["voided"],1)
         submit(self.db,"demo","a",Prediction(innings=1,over=0,bucket="11+",cycle=2))
-        self.assertEqual(append_ball(self.db,delivery={})["leaderboard"],[])
-        self.assertEqual(leaderboard(self.db,"demo")["leaderboard"],[])
+        # The final table stays until somebody has points in the new match.
+        final = event["leaderboard"]
+        for _ in range(5):
+            self.assertNotIn("leaderboard",append_ball(self.db,delivery={}))
+            self.assertEqual(leaderboard(self.db,"demo"),dict(cycle=1,seq=get_matches(self.db)[0]["seq"],leaderboard=final))
+        first = append_ball(self.db,delivery={"bat_runs":4})["leaderboard"]
+        self.assertEqual([(row["user_id"],row["points"],row["scored"]) for row in first],[("a",0,1)])
+        self.assertEqual(leaderboard(self.db,"demo")["cycle"],2)
+
+    def test_an_over_nobody_predicted_brings_no_empty_table(self):
+        for _ in range(6):
+            event = append_ball(self.db,delivery={})
+        self.assertEqual((event["over_finished"],event["result_bucket"],"leaderboard" in event),(True,"0-5",False))
+        self.assertEqual(leaderboard(self.db,"demo"),dict(cycle=1,seq=6,leaderboard=[]))
 
     def test_last_over_and_atomic_rollback(self):
         state = initial_state()

@@ -13,7 +13,7 @@ class PostgresTests(unittest.TestCase):
         db = Database(Settings(database_url=os.environ["TEST_POSTGRES_URL"]))
         db.initialize()
         seed_demo(db)
-        before = get_matches(db)[0]["seq"]
+        before = next(match["seq"] for match in get_matches(db) if match["id"] == "demo")
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda _: append_ball(db, delivery={"bat_runs":1}), range(12)))
         seqs = [seq for seq, _ in stored_balls(db, "demo", before, 100)]
