@@ -1,79 +1,123 @@
 # Architecture
 
-## Live match flow
+One Python server (FastAPI) serves the page, the API and the WebSocket. Postgres stores everything. The web page is plain JavaScript, HTML and CSS, with no build step.
 
 ```mermaid
 flowchart LR
-  S[Simulator / admin] --> T[Atomic delivery transaction]
-  T --> P[(Persistent event log + score projection)]
-  P --> API[FastAPI REST]
-  T -->|after commit| H[WebSocket hub]
-  H --> F[Browser client]
-  H -. asynchronous jobs .-> AI[LLM commentary]
-  P -. Grounded query .-> Q[Ask API]
+  subgraph Server
+    S[Simulator<br>a ball every 2.5 s] --> T[One transaction:<br>ball + score + prediction points]
+    T --> H[Hub and ball history<br>in memory]
+    H --> W[AI commentary, summary,<br>wicket alerts]
+  end
+  T <--> P[(Postgres)]
+  H -- WebSocket --> F[Fans]
+  F -- "predict, chat, ask" --> A[API routes]
+  A --> P
+  A --> H
+  W <--> AI[Groq]
+  A <--> AI
+  H <-. "Redis pub/sub, when there<br>is more than one server" .-> O[Other servers]
 ```
 
-Dashed arrows show AI work outside the commit path. Every ball is an immutable event, and its associated match state is updated in the same transaction before it can be broadcast.
+## The life of a ball
 
-## Storage
+1. The simulator asks for the next delivery every 2.5 seconds. `cricket.transition` is a pure function: match in, new match and ball out. It knows no database and no clock, so it is easy to test.
+2. `store.append_ball` locks the match row, plays the ball, scores the predictions if the over ended, and saves ball and score together. Either all of it is saved or none of it.
+3. Only then does the hub show it. The ball is turned into JSON once, remembered in memory, and put in every fan's queue.
+4. Slower work (AI text, wicket alerts) runs in the background. A failure there is logged and never stops the next ball.
 
-- `users`: unique normalized email; UUID; password hash; role.
-- `matches`: match ID, last sequence, serialized current cricket state (cycle, innings, batting stats, score).
-- `balls`: primary key (match_id, seq); cycle, innings, zero-based over, serialized delivery and score snapshot; indexed by over for predictions.
-- Predictions keyed by (fan, match, cycle, innings, over). Chat messages have their own cursor. AI upgrades live in insights, separate from the authoritative ball event.
+## How a reconnecting fan gets missed balls
 
-SQLite WAL and a write transaction serialize local writes. Postgres row locking serializes writers per match. Row-level security is enabled on application tables. The application uses a dedicated database owner.
+Every ball has a sequence number, `seq`, that only goes up, also when a new match starts. The page remembers the last one it applied and reconnects with `since=<seq>`.
 
-## Scoring and API decisions
+The server first adds the fan to the live list, and then reads which ball is the newest. A new ball is therefore in the missed balls, in the fan's live queue, or in both. The missed balls are sent first, in order. Then the queue is sent, and every ball the fan already has is skipped. So nothing is lost and nothing comes twice.
 
-- Wides and no-balls add extras without incrementing the legal ball count. Run rate = total runs × 6 / legal deliveries, zero before legal play.
-- The simulator models dot balls, normal runs, legal wickets, wides and no-balls, not every MCC dismissal or exotic extra. Fictional players and 20-over innings. Teams alternate batting by innings; at 120 legal balls, ten wickets, or a successful chase, innings end. The next delivery moves into a new innings or cycle.
-- Sequence is scoped to match, never reset across cycles or restart.
-- `over` is zero-based; displayed overs use cricket notation. A delivery's `ball` is one-based; repeated position is possible for extras.
-- Signup never accepts role input. PBKDF2-HMAC-SHA256 with unique random salts and constant-time comparison; signed expiring JWT with fixed algorithm; authorization loads actual role from DB.
-- Admin bootstrap creates an admin account only if the email does not exist. It will not silently promote a fan.
-- Simulator runs in a cancellable lifespan task, with blocking SQL off the event loop. The hub assumes one simulator process. Multi-instance deployment must elect a single writer or disable simulator on replicas.
-- REST `since` is exclusive. Return all later balls ordered by seq. An in-memory-only replay buffer would lose events after a restart.
+- **Fan too slow:** when 128 messages are waiting, the server drops them and closes with code 1013. The page reconnects from its last `seq`.
+- **Fan away for hours:** all balls are kept, so all of them are sent.
+- **Server restarted:** the history is read back from Postgres before the first fan is served.
 
-## Replay and live delivery
+## The ball history in memory
 
-Both writers use Hub.deliver. A process-local lock keeps commit and publish in order. Register a bounded queue before reading the last committed sequence H. Replay (since, H] from storage in pages of 128. A single sender drains its queue after replay and ignores sequences already seen. For example, if 42 commits during registration, it may appear in both history and the queue. The cursor permits sending it once. A hole, a full queue or a three-second send timeout signals retry (1013). The client must persist only its last successfully applied seq. A disconnect watcher releases idle sockets.
+`history.py` keeps the newest 20,000 balls as ready-made JSON text, about 25 MB. Any `since` is then a cut from a list, with no database work and no JSON conversion. Older balls come from Postgres in pages of 500. The answer is sent in pieces, so live balls go out in between.
 
-Run one worker until cross-instance coordination exists. The semaphore caps concurrent stream read operations at eight. A late joiner still pays the cost of reading every requested historical event. For long-running demos use a current snapshot cursor for fresh page loads.
+Postgres stays the truth. When a ball number is missing, because a message between two servers got lost, the missing balls are read from Postgres in order. While balls keep arriving in order, nothing is missing, so a crowd that connects at the same moment causes no database work.
 
-## Predictions and standings
+## Data model
 
-Prediction insertion and ball production acquire the same match lock. The writer that acquires it first establishes whether the prediction arrived in time. The unique database key handles concurrent retries. A prediction records the last committed seq at acceptance. The current over stays open until its first delivery. After that, the following over is available. An innings ending early voids any prediction for an unplayed over. A partial final over scores on its actual runs.
+| Table | Key | Holds |
+|---|---|---|
+| `users` | `id`, unique `email` | Name, Argon2id password hash, role |
+| `matches` | `id` | `seq` of the newest ball and the match state |
+| `balls` | `match_id, seq` | The exact message fans received |
+| `predictions` | `match_id, cycle, innings, over, user_id` | Bucket and points. The key is what makes a second prediction impossible |
+| `insights` | `match_id, seq` | AI text for a ball. The ball itself never changes |
+| `chat_messages`, `chat_slots` | `match_id, id` | Approved messages, and the slots behind the 5-per-10-seconds limit |
+| `push_config`, `push_devices` | `id` | The key that signs wicket alerts, and up to four devices per fan |
 
-Settlement updates only pending rows in the ball transaction. Standings sum settled rows, ordered by points then user ID. The HTTP endpoint reads the match cursor and standings in a consistent snapshot. Embedding standings in the final ball of each over makes replays deterministic and avoids a second stream cursor. Snapshot size grows with participation. At higher volumes, switch to a bounded top list plus paginated standings.
+`demo` is an endless series. `cycle` is the number of the match in the series. The first ball after a finished innings starts the next one.
 
-## AI and chat constraints
+## Predictions
 
-LLM never produces authoritative figures. Derive stats deterministically from current match/cycle events; answer through allowlisted stat intents and structured evidence, refuse unsupported questions. Commentary uses immutable per-ball fields; timeouts and errors must not delay ball commit or fan-out. Explicitly distinguish AI-generated versus fallback commentary and moderation. CI covers chat rate limits and persistence.
+A prediction and a ball both need the match row's lock, so one always comes completely before the other. If the ball is first, the over has started and the prediction gets a 409. Points are given in the same transaction as the last ball of the over: 10 for the right bucket, 3 for the one next to it. An over that is never bowled, because the innings ended early, is void.
 
-## Deployment and scale risks
+## How the AI is kept from inventing things
 
-- Free Render can sleep after idle. The simulator pauses while asleep and resumes on wake. PostgreSQL preserves the cursor. Cold starts and free quotas limit availability.
-- The service uses a direct PostgreSQL pool with one to six connections. Snapshots grow with deliveries and participation. Monitor storage, transfer and compute.
-- With REDIS_URL, live sockets alternate between a local hub and a subscriber on the Redis channel. Each server has an origin ID so the publisher ignores its own echo on the primary hub. Gaps close the stream for ordered database replay. CI runs two servers against one database and Redis. The live demo uses one Render worker.
-- At 100,000 fans, socket memory, slow readers and bandwidth are likely bottlenecks. Partition subscribers across workers, elect one simulator per match, share provider budgets and use a durable outbox for committed events. Redis pub/sub itself has no replay log.
+The rule is the same everywhere: **the AI chooses words or picks an option. Code supplies every name and number.**
 
-## Fan chat
+- **Commentary.** For each kind of ball the AI writes patterns with `{bowler}`, `{batter}` and `{result}`. A pattern with any other content is thrown away. Code fills in the names and the result from the ball. The feed never waits: a ball goes out with a factual line, and the AI text follows as an `insight` message.
+- **Ask the match.** `questions.py` finds which of 27 lookups fit the question: by rules when every word is known, otherwise by asking the AI. The AI sees the question, the list of lookups and the players' names, never the score. It answers with names of lookups, and names that are not on the list are ignored. `stats.py` then works out the answer from stored balls. No matching lookup means a refusal. The worst a hostile question can do is get a true answer to a different question.
+- **Summary.** Code computes the facts. The AI picks three by number, and the final score must be one of them.
+- **Moderation.** The AI answers block or allow, nothing else. The message is passed as data, with an instruction to ignore commands inside it.
 
-Reserve a per-account slot under a user-row lock (SQLite uses a write transaction). Five slots are shared across rooms and expire after ten seconds. Pending calls occupy slots. A failed moderation check releases its slot. Approval refreshes the timestamp in the same transaction that inserts the message. This guards against bursts after variable inference delays. The database never waits for inference inside a transaction.
+## Living with the free AI plan
 
-A local abuse filter precedes Groq classification. The API checks the completion status and exact boolean verdict, rejecting incomplete responses and timing out after four seconds. Posting is unavailable on provider failure. A separate single-process chat writer orders insert and publish. The socket sender multiplexes live chat with sequenced balls. Reconnect chat history uses HTTP and its own cursor. A multi-worker deployment needs distributed sequencing and fan-out before it can replace this design.
+`ProviderBudget` allows 9 calls a minute and 95 a day, just below Groq's limits. A busy minute can use that up, so every job has a version without AI. Most important is chat: every message first passes a word filter that also catches "f.u.c.k", "1d10t" and common Hindi abuse. When the AI doesn't answer within four seconds, that filter decides, and the message carries `"checked_by": "filter"`. Messages the AI approved before cost no new call.
 
-## Grounded insights
+## Accounts
 
-Ball transactions include an immediate factual line and, at innings close, three facts. After commit the hub enqueues work without awaiting inference. A single worker uses a 32-item queue, a three-second request deadline and a one-minute cooldown after HTTP 429. When unavailable, overloaded or interrupted, the original event stays usable. Pending jobs are in memory. Restart loses unfinished upgrades and the wording cache. Successful upgrades persist in insights keyed by match and seq.
+Passwords are stored as Argon2id hashes with OWASP's minimum settings (19 MB, two rounds). One thread does all hashing, so many sign-ups at once can't use up the memory or the CPU. Accounts from before 26 December had PBKDF2 hashes and get a new hash at their next login. Sign-up has no role field, and a request that sends one is rejected. The role is read from the database on every request, never from the token. Ten wrong passwords lock an email for five minutes.
 
-The provider generates reusable phrasing per outcome, with literal placeholders verified against a small grammar. Player names and the delivery outcome come exclusively from that event. New balls rotate through validated templates to control quota. A summary request ranks three distinct facts including the final score. The Q&A endpoint reads one consistent match snapshot and matches a supported question. It permits the model to choose only a server-computed answer by index. Invented answer fields, invalid indices and incomplete responses fall back to local text. This constrains coverage to known phrasings. It cannot predict outcomes or answer external trivia.
+## Two servers (G1)
 
-Before public release, add per-user Q&A quotas and monitor actual provider limits. A four-request inference semaphore bounds concurrency but does not limit cumulative usage. Keep moderation available when sizing the quota.
+Set `REDIS_URL` on every server, `SIMULATOR_ENABLED=false` on all but one, and `PAUSE_MINUTES=0`.
 
-## Web client
+- Each server passes balls, chat and AI text to the others through Redis pub/sub, marked with its own ID so it can ignore its own echo.
+- Redis can lose messages, so it is only used for speed. A gap in `seq` closes the fan's connection with code 1013, and the reconnect fills it from Postgres.
+- `tests/bonus.py` runs two servers and checks that fans on both get the same balls in both directions.
 
-FastAPI mounts the static frontend after all application routes. Relative API paths and same-origin WebSocket connections avoid a separate proxy. The first request reads the current match and starts replay up to 40 balls behind. The visible feed retains 60 recent balls. On interruption, the client requests every event after its last applied seq and ignores duplicate deliveries. Chat uses its own id. An insight is keyed by ball_seq and can arrive before the corresponding history item. Recent history is refreshed on reconnect. Leaderboard snapshots have a sequence guard.
+## Always on, for free
 
-Tokens are scoped to browser session storage and must be protected against cross-site scripting. Dynamic names, chat text and API answers are inserted as text. The browser holds no Groq key. Prediction state is cached per fan, cycle, innings and over. Server enforcement remains authoritative on other devices. No service worker or multi-instance transport yet.
+Render stops a free server after 15 minutes without visitors, and starting it again takes about a minute. So the server visits its own address every 10 minutes. The match itself pauses when nobody has used the site for 15 minutes, because free database hours are limited: at the smallest size Neon's free plan covers about 400 hours a month. The next visitor starts the match again within one ball.
+
+## What breaks first at 100,000 fans
+
+Measured with this code on a test machine:
+
+| | Result |
+|---|---|
+| CPU | About 55 microseconds per fan per ball |
+| Memory | About 40 KB per fan |
+| A tenth of a core (Render's free plan) | 1,000 fans get each ball within 0.3 s. At 1,500 it takes up to 2.2 s |
+
+1. **CPU for sending breaks first.** One Python process uses one core. 100,000 fans need about 5.5 seconds of CPU per ball, and there is one second. So at least 6 to 10 processes behind a load balancer, connected through Redis. The database does not notice: it gets one write per ball, however many fans there are, and replays come from memory.
+2. **Then the prediction lock.** All predictions for a match go through one row lock, one after the other. Tens of thousands in one over would need a queue that saves them in batches before the over starts.
+3. **Then the network.** 1.1 KB per ball to 100,000 fans is 110 MB every 2.5 seconds. Smaller messages would come next.
+4. **Reconnect storms.** After a network failure everyone returns at once. The page already waits a random time that grows with each failed try.
+
+## What broke, and what changed
+
+The same tests before and after, with the server limited to a tenth of a CPU core and 50 fans watching.
+
+| Problem | Before | Fix | After |
+|---|---|---|---|
+| One request for the full history (3,400 balls) | Live balls up to 24 s late | History in memory as ready-made text, sent in pieces | 0.04 s |
+| 10 sign-ups at the same moment | Live balls up to 2.2 s late, slowest sign-up 67 s | Argon2id on one thread instead of PBKDF2 with 600,000 rounds | 0.1 s, slowest sign-up 3.5 s |
+| 50 fans who all start from ball 0 | Not caught up after 45 s | The same history, and no WebSocket compression | 11 s |
+
+## Trade-offs
+
+- **SQL in threads, not an async driver.** The code is easier to read and test. There is only one write per ball, so it is fast enough.
+- **The full history is kept.** The brief asks for every ball after `seq`. A ball takes 1.4 KB in Postgres, so a match that ran day and night would add 50 MB a day. The pause keeps that small.
+- **Chat stays open without AI.** A cleverly worded insult could get through while no AI answers. Closing the chat for every fan would be worse.
+- **Sign-in tokens live in the browser's session storage.** They are gone when the tab closes. The page never inserts text from fans as HTML.
+- **One free server.** Everything a fan needs is in one process, which is simple and fast. Growing means more processes and Redis, which is built and tested.

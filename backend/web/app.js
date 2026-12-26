@@ -166,7 +166,8 @@ async function connect(){
 function retry(){
  status(navigator.onLine?'Retrying':'Offline')
  $('notice').textContent=score?'Showing the last saved score. Reconnecting…':'Waiting for a connection…'
- clearTimeout(retryTimer);retryTimer=setTimeout(connect,delay);delay=Math.min(delay*2,8000)
+ // A random part, so that fans who lost the same network don't all return in the same instant.
+ clearTimeout(retryTimer);retryTimer=setTimeout(connect,delay*(.5+Math.random()/2));delay=Math.min(delay*2,8000)
 }
 function renderPrediction(){
  if(!target)return
