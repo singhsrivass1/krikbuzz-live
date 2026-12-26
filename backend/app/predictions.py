@@ -73,6 +73,7 @@ def leaders(conn, match, cycle):
 
 
 def leaderboard(db, match):
+    """Points in the match being played. Until its first points, the final table of the match before."""
     with db.transaction() as conn:
         if conn.postgres:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -80,7 +81,10 @@ def leaderboard(db, match):
         if row is None:
             raise KeyError(match)
         cycle = json.loads(row["state"])["cycle"]
-        return {"cycle": cycle, "seq": row["seq"], "leaderboard": leaders(conn, match, cycle)}
+        rows = leaders(conn, match, cycle)
+        if not rows and (final := leaders(conn, match, cycle - 1)):
+            rows, cycle = final, cycle - 1
+        return {"cycle": cycle, "seq": row["seq"], "leaderboard": rows}
 
 
 def settle(conn, event):
@@ -99,6 +103,5 @@ def settle(conn, event):
                          AND innings=? AND over_number>? AND points IS NULL""",
                          (match, cycle, event["innings"], event["over"]))
         event["result_bucket"] = actual
-        event["leaderboard"] = leaders(conn, match, cycle)
-    elif cycle > 1 and event["innings"] == 1 and event["over"] == 0 and event["ball"] == 1:
-        event["leaderboard"] = []
+        if rows := leaders(conn, match, cycle):
+            event["leaderboard"] = rows

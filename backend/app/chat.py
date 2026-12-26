@@ -38,7 +38,9 @@ like death bowling. Return only a JSON object with one boolean field named block
 LOOKALIKES = str.maketrans("@4031!5$7", "aaoeiisst")
 ABUSE = re.compile(
     r"f+u+c+k+|motherf|bitch|asshole|bastard|\bcunt|\bslut|\bwhore|\bidiots?\b|\bmorons?\b|retard|\bnigg|\bfag|"
-    r"chutiy|madarch|bhenc|behench|bhosd|gaand|\bgandu|harami|\bkamin[ae]|randi\b|\bmc bc\b|"
+    r"chutiy|madarch|bhenc|behench|bhosd|\bbsdk\b|gaand|\bgandu|\blodu\b|\blund\b|\bla[uv]d[aei]\b|haram(?:i|khor|zad)|\bkamin[ae]|"
+    r"randi\b|\bmc bc\b|\bkutt[aei]\b|\bkutiya\b|\bsaal[ae]\b|\bteri (?:maa|ma|behen|behan)\b|"
+    r"\bf\*+|\bfu?c?k\b|go to hell|\b(?:you|u) suck\b|\bi(?:'ll| will)\b.{0,20}\bhurt (?:you|u)\b|"
     r"kill (?:you|yourself|urself|your family)|\bkys\b|(?:go|should) die|"
     r"(?:rape|stab|shoot|beat up|find and hurt) (?:you|u|her|him|them)\b|"
     r"\b(?:you|u|ur|you're|youre)\b.{0,20}\b(?:stupid|dumb|pathetic|worthless|loser|trash|garbage|scum)\b")

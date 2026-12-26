@@ -97,8 +97,15 @@ class ChatTests(unittest.TestCase):
 
     def test_cricket_talk_is_not_blocked_by_the_word_filter(self):
         for text in ("Killer yorker!", "He destroyed the bowling", "Death overs coming up", "Drop him, terrible shot",
-                     "Scunthorpe lads watching", "That was a stupid run", "Shot of the day", "Classic cover drive", "Bas yaar, kya ball thi"):
+                     "Scunthorpe lads watching", "That was a stupid run", "Shot of the day", "Classic cover drive", "Bas yaar, kya ball thi",
+                     "This bowling sucks today", "Teri team jeetegi", "Saal ka best match", "Kuttan is a fan", "A laudable effort",
+                     "We will beat you in the final", "That run out will hurt you", "You beauty!", "2*2*2 off three balls"):
             self.assertFalse(chat.is_abusive(text),text)
+
+    def test_abuse_in_english_and_hinglish_is_blocked_without_the_ai(self):
+        for text in ("f**k you", "F*** off", "F U C K", "you suck", "go to hell", "abe kutte", "Saale, chup", "teri maa", "b.s.d.k",
+                     "haramkhor umpire", "gandu", "chutiye", "madarchod", "you are garbage", "I will find you and hurt you"):
+            self.assertTrue(chat.is_abusive(text),text)
 
     def test_sliding_boundary_restart_pagination(self):
         with patch("app.chat.time",autospec=True) as clock:

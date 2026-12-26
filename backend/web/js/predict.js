@@ -6,7 +6,7 @@ import { ballsBowled, currentCard, match, on } from "./match.js";
 import { $, el, plural } from "./dom.js";
 
 let picks = new Map(); // "cycle-innings-over" -> { bucket, points, void }
-let board = [], boardSeq = -1, busy = false, hintText = "";
+let table = { rows: [], seq: -1, cycle: 0 }, drawnFor = 0, busy = false, hintText = "";
 
 const keyOf = (item) => `${item.cycle}-${item.innings}-${item.over}`;
 const label = (bucket) => bucket.replace("-", "\u2013");
@@ -19,7 +19,7 @@ export function startPredict() {
   on("info", draw);
   on("connected", refresh);
   on("ball", ({ ball, old }) => {
-    if (ball.leaderboard) setBoard(ball.leaderboard, ball.seq); // comes with the last ball of every over
+    if (ball.leaderboard) setTable({ rows: ball.leaderboard, seq: ball.seq, cycle: ball.cycle }); // with the last ball of an over
     if (!old && ball.over_finished) showResult(ball);
   });
   onUserChange(() => { picks = new Map(); refresh(); });
@@ -27,18 +27,18 @@ export function startPredict() {
 
 async function refresh() {
   try {
-    const [table, mine] = await Promise.all([
+    const [{ leaderboard: rows, seq, cycle }, mine] = await Promise.all([
       api("/api/matches/demo/leaderboard"), user() ? api("/api/matches/demo/predictions") : { predictions: [] }]);
-    setBoard(table.leaderboard, table.seq);
+    setTable({ rows, seq, cycle });
     picks = new Map(mine.predictions.map((item) => [keyOf(item), item]));
   } catch { /* shown again after the next over */ }
   draw();
 }
 
-function setBoard(rows, seq) {
-  if (seq < boardSeq) return;
-  [board, boardSeq] = [rows, seq];
-  drawBoard();
+function setTable(newer) {
+  if (newer.seq < table.seq) return;
+  table = newer;
+  drawTable();
 }
 
 async function pick(bucket) {
@@ -77,6 +77,7 @@ function draw() {
   }
   if (mine) hintText = "";
   drawHint();
+  if (drawnFor !== match.info.cycle) drawTable(); // a new match has started
 }
 
 function ballsLeft() {
@@ -98,13 +99,17 @@ function showResult(ball) {
   hint(`Over ${ball.over + 1} went for ${plural(ball.over_runs, "run")}. You picked ${label(mine.bucket)}: ${points ? `+${points} points` : "no points this time"}.`);
 }
 
-function drawBoard() {
-  const me = user()?.id, rows = board.map((row, place) => ({ ...row, rank: place + 1 }));
+function drawTable() {
+  drawnFor = match.info?.cycle;
+  const me = user()?.id, rows = table.rows.map((row, place) => ({ ...row, rank: place + 1 }));
   const shown = rows.slice(0, 10), mine = rows.find((row) => row.user_id === me);
   if (mine && !shown.includes(mine)) shown.push(mine);
-  $("board").replaceChildren(rows.length
-    ? el("ol", { class: "board" }, ...shown.map((row) => el("li", { class: row.user_id === me ? "me" : null },
-        el("span", { class: "rank" }, String(row.rank)), el("span", { class: "name" }, row.name),
-        el("span", { class: "overs" }, plural(row.scored, "over")), el("b", {}, `${row.points} pts`))))
-    : el("p", { class: "empty" }, "No points in this match yet. Predict the next over to lead the table."));
+  const last = rows.length > 0 && table.cycle < drawnFor;
+  $("board").replaceChildren(
+    ...(last ? [el("p", { class: "hint" }, "Final table of the last match. Predict an over to start the new one.")] : []),
+    rows.length
+      ? el("ol", { class: "board" }, ...shown.map((row) => el("li", { class: row.user_id === me ? "me" : null },
+          el("span", { class: "rank" }, String(row.rank)), el("span", { class: "name" }, row.name),
+          el("span", { class: "overs" }, plural(row.scored, "over")), el("b", {}, `${row.points} pts`))))
+      : el("p", { class: "empty" }, "No points in this match yet. Predict the next over to lead the table."));
 }
