@@ -245,11 +245,11 @@ def create_app(settings=None, *, moderation_transport=None):
     async def send_chat(match_id: str, body: chat.Message, user=Depends(current_user)):
         ticket = await asyncio.to_thread(chat.reserve, db, match_id, user["id"])
         try:
-            await chat.moderate(app.state.ai, settings, body.text)
+            checked_by = await chat.moderate(app.state.ai, settings, body.text)
         except BaseException:
             await asyncio.to_thread(chat.release, db, ticket)
             raise
-        return await hub.chat(match_id, user, ticket, body.text)
+        return await hub.chat(match_id, user, ticket, body.text, checked_by)
 
     @app.post("/api/matches/{match_id}/ask")
     async def ask(match_id: str, body: insights.Question):

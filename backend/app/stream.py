@@ -34,8 +34,8 @@ class Hub:
     async def deliver(self, match="demo"):
         return await self.commit(self.writer, append_ball, self.db, match)
 
-    async def chat(self, match, user, ticket, text):
-        return await self.commit(self.chat_writer, save, self.db, match, user, ticket, text)
+    async def chat(self, match, user, ticket, text, checked_by):
+        return await self.commit(self.chat_writer, save, self.db, match, user, ticket, text, checked_by)
 
     async def commit(self, lock, operation, *args):
         # A cancelled HTTP request must not leave a committed ball unpublished.
