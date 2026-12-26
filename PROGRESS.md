@@ -184,3 +184,9 @@ The free limits, checked against measured numbers:
 One hole was left: a forgotten tab in the background kept the match running day and night, which would have used up the database hours in 17 days. Now the page hangs up after 30 minutes in the background and catches up when its fan returns.
 
 A WebSocket without `since`, or with one that is still to come, now gets the live balls only. Before, it got the whole history or was refused.
+
+### Second check on the live site
+
+[All checks](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51957046687) passed after this deployment as well: 64 fans, 1,280 live samples, median 103 ms, slowest 233 ms (clock uncertainty 92 ms), 64 reconnects without a gap, and all 9,518 balls in 0.88 seconds. Since the deployment before it, 1,180 balls had all been bowled at most 2.74 seconds apart, each with a line by the AI. Three of the patterns were new, written while the match was running. Render had counted 81 MB of outgoing data for December.
+
+One flaw was found on the way: a browser gives a tab in the background no animation frames, and the page updated the score in its title only with the next frame. So the title showed an old score. It now uses a timer, and the browser test covers it.

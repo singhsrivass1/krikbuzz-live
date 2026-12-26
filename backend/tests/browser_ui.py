@@ -219,10 +219,16 @@ def play(address, engine):
         # From here the page has added two innings and the start of a new match by itself. Is it still right?
         # Meanwhile the tab is in the background. An old "Six!" must not wait there for the fan's return.
         time.sleep(1.8)  # until the last "Out!" is gone
-        page.evaluate("window.away = true; Object.defineProperty(document, 'hidden', { get: () => window.away })")
+        page.evaluate("""() => {
+          window.away = true;
+          Object.defineProperty(document, "hidden", { get: () => window.away });
+          const frame = window.requestAnimationFrame; // a tab in the background gets no frames
+          window.requestAnimationFrame = (draw) => window.away ? 0 : frame(draw);
+        }""")
         with patch("app.store.sample_delivery", return_value={"bat_runs": 6, "zone": "long-on"}):
             six = bowl(2)
         expect(page.locator(f"#ball-{six['seq']}")).to_contain_text("Aditya Malik")
+        expect(page).to_have_title("DEL 12/0 (0.2) Krikbuzz Live")  # so the score can be followed from another tab
         assert page.evaluate("document.getAnimations().filter((item) => !(item instanceof CSSTransition)).length") == 0
         page.evaluate("window.away = false")
         with patch("app.store.sample_delivery", return_value={"wicket": True, "zone": "cover"}):
