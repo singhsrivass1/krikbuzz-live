@@ -27,6 +27,7 @@ from .store import get_matches, seed_demo
 from .stream import Hub
 
 logger = logging.getLogger(__name__)
+TOPICS = ["Match", "Accounts", "Predictions", "Chat", "Ask the match", "Wicket alerts", "Server"]  # the order in /docs
 
 class LoginBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -135,7 +136,9 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
 
             await asyncio.to_thread(db.close)
 
-    app = FastAPI(title="Krikbuzz Live", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Krikbuzz Live", version="1.0.0", lifespan=lifespan, openapi_tags=[{"name": name} for name in TOPICS],
+                  description="The demo match has the id `demo`. Live balls come over the WebSocket `/ws?matchId=demo&since=<seq>`: "
+                              "first every ball after `seq`, then the live ones. The test logins are in the README.")
     if os.getenv("FREEZE_DB") == "1":
         from fastapi.responses import JSONResponse
 
@@ -156,44 +159,48 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
             raise HTTPException(401, "Bearer token required", headers={"WWW-Authenticate": "Bearer"})
         return authenticated_user(db, settings.jwt_secret, credentials.credentials)
 
-    @app.get("/api/push/key")
+    @app.get("/api/push/key", tags=["Wicket alerts"])
     def push_key():
         return {"key":app.state.public}
 
-    @app.post("/api/push")
+    @app.post("/api/push", tags=["Wicket alerts"])
     def register_push(body: push.Subscription, user=Depends(current_user)):
         return push.subscribe(db,user["id"],body)
 
-    @app.delete("/api/push/{identifier}")
+    @app.delete("/api/push/{identifier}", tags=["Wicket alerts"])
     def cancel_push(identifier: str, user=Depends(current_user)):
         return push.remove(db,user["id"],identifier)
 
-    @app.get("/api/clock")
+    @app.get("/api/clock", tags=["Server"])
     async def clock():
         return {"unix_ms": time.time_ns() // 1_000_000}
 
-    @app.get("/api/health")
+    @app.get("/api/health", tags=["Server"])
     def health():
         return {"status": "ok"}
 
-    @app.post("/api/auth/signup")
+    @app.post("/api/auth/signup", tags=["Accounts"])
     def signup(body: SignupBody):
+        """A new fan. Send the token as `Authorization: Bearer <token>`."""
         if chat.is_abusive(body.name):  # names are shown in the chat and on the leaderboard
             raise HTTPException(422, "Please choose another name.")
         user = create_user(db, body.email, body.password, body.name)
         return {"token": issue_token(user, settings.jwt_secret), "user": user}
 
-    @app.post("/api/auth/login")
+    @app.post("/api/auth/login", tags=["Accounts"])
     def signin(body: LoginBody):
+        """The same reply as at sign-up. 429 after ten wrong passwords in five minutes."""
         user = login(db, body.email, body.password, wrong_passwords)
         return {"token": issue_token(user, settings.jwt_secret), "user": user}
 
-    @app.get("/api/matches")
+    @app.get("/api/matches", tags=["Match"])
     def matches():
+        """The scoreboard, the newest `seq`, and the next over that is open for predictions."""
         return get_matches(db)
 
-    @app.get("/api/matches/{match_id}/balls")
+    @app.get("/api/matches/{match_id}/balls", tags=["Match"])
     async def balls(match_id: str, since: int = Query(0, ge=0)):
+        """Every ball after `since`, in order. 0 returns the whole history."""
         try:
             history, newest = await hub.history(match_id)
         except KeyError:
@@ -208,12 +215,14 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
             yield "]}" if before == "," else before + "]}"
         return StreamingResponse(body(), media_type="application/json")
 
-    @app.get("/api/matches/{match_id}/scorecard")
+    @app.get("/api/matches/{match_id}/scorecard", tags=["Match"])
     async def scorecard(match_id: str):
+        """All that the page needs to start: both innings, the last highlights, the leaderboard and the last 40 balls."""
         return Response((await stories.get(match_id)).scorecard, media_type="application/json")
 
-    @app.post("/api/matches/{match_id}/simulate")
+    @app.post("/api/matches/{match_id}/simulate", tags=["Match"])
     async def simulate(match_id: str, user=Depends(current_user)):
+        """Admins only: bowls one ball now."""
         if user["role"] != "admin":
             raise HTTPException(403, "Administrator access required")
         extra_balls.use(user["id"])
@@ -222,8 +231,9 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
         except KeyError:
             raise HTTPException(404, "Match not found")
 
-    @app.post("/api/matches/{match_id}/predictions")
+    @app.post("/api/matches/{match_id}/predictions", tags=["Predictions"])
     def predict(match_id: str, body: Prediction, user=Depends(current_user)):
+        """Runs in the next over. `over` counts from 0, as in every ball. 409 when it is locked or already picked."""
         if user["role"] != "fan":
             raise HTTPException(403, "Fan access required")
         try:
@@ -231,24 +241,27 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
         except KeyError:
             raise HTTPException(404, "Match not found")
 
-    @app.get("/api/matches/{match_id}/predictions")
+    @app.get("/api/matches/{match_id}/predictions", tags=["Predictions"])
     def picks(match_id: str, user=Depends(current_user)):
+        """Your own newest predictions and their points."""
         return {"predictions": my_predictions(db, match_id, user["id"])}
 
-    @app.get("/api/matches/{match_id}/leaderboard")
+    @app.get("/api/matches/{match_id}/leaderboard", tags=["Predictions"])
     def standings(match_id: str):
+        """Points in the current match. Until its first points, the final table of the match before."""
         try:
             return leaderboard(db, match_id)
         except KeyError:
             raise HTTPException(404, "Match not found")
 
-    @app.get("/api/matches/{match_id}/chat")
+    @app.get("/api/matches/{match_id}/chat", tags=["Chat"])
     def chat_history(match_id: str, since: int | None = Query(None, ge=0, le=2**63-1),
                      limit: int = Query(50, ge=1, le=100)):
         return chat.history(db, match_id, since, limit)
 
-    @app.post("/api/matches/{match_id}/chat")
+    @app.post("/api/matches/{match_id}/chat", tags=["Chat"])
     async def send_chat(match_id: str, body: chat.Message, user=Depends(current_user)):
+        """Five messages in ten seconds, then 429. Abuse is blocked with a 422."""
         ticket = await asyncio.to_thread(chat.reserve, db, match_id, user["id"])
         try:
             checked_by = await chat.moderate(app.state.ai, body.text)
@@ -257,12 +270,14 @@ def create_app(settings=None, *, ai_transport=None):  # tests bring their own AI
             raise
         return await hub.chat(match_id, user, ticket, body.text, checked_by)
 
-    @app.post("/api/matches/{match_id}/ask")
+    @app.post("/api/matches/{match_id}/ask", tags=["Ask the match"])
     async def ask(match_id: str, body: insights.Question):
+        """An answer from the stored balls, or a refusal when they don't have it."""
         return await app.state.editor.ask(match_id, body.question)
 
-    @app.get("/api/matches/{match_id}/summaries")
+    @app.get("/api/matches/{match_id}/summaries", tags=["Match"])
     def summaries(match_id: str):
+        """Three highlights for each of the last innings, newest first."""
         return insights.recent_summaries(db, match_id)
 
     @app.websocket("/ws")

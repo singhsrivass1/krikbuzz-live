@@ -151,7 +151,7 @@ This time the prompts were tried with the real models before the deployment, in 
 | Commentary | Clumsy AI lines, or two to three standard ones per kind of ball | 172 natural AI lines come with the code, and new ones may only use the same words |
 | Milestones | None | "That's 50 for Shah, off 31 balls!", the batter's score at a wicket, the last over of a chase, the result |
 | Free AI calls a day | 100, one model | 300, three models that stand in for each other |
-| "Ask the match" | 27 statistics | 41, and typical questions that no ball can answer are refused without the AI |
+| "Ask the match" | 27 statistics | 42, and typical questions that no ball can answer are refused without the AI |
 | Typical questions with the right statistic, by rules alone | Not tested as a whole | More than 350, as a unit test |
 
 Then the app's own code was tried with the real models:
@@ -163,3 +163,14 @@ Then the app's own code was tried with the real models:
 Other checks: 95 unit tests, the load tests, a fan's whole visit in Chrome's engine, no accessibility violations in 24 combinations, and all 37 checks of a separate black-box script that goes through the brief, on a database filled by the version before.
 
 Claude wrote these changes and tests.
+
+### Checked on the live site
+
+[All checks](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51951073095) passed after the deployment, which happened between two balls, one second apart:
+
+- 64 fans, 1,280 live samples: median 134 ms, slowest 182 ms (clock uncertainty 113 ms). 64 reconnects without a gap, and all 8,252 balls in 1.28 seconds.
+- Every ball since the deployment has a natural line, and the AI picked the highlights of the next innings.
+- 15 questions: rules answered in 0.13 seconds, the real AI in 0.4 to 0.7. "Who will win?", "How many runs did Shubman Gill make?" and "Is anyone injured?" were refused.
+- A spoken question, a wicket alert and the scorecard without a network, in a mobile browser.
+
+Found and fixed on the way: "Who is out?" listed the batters in batting order, not in the order they fell. "Mumbai ka best bowler kaun hai?" named the best bowler of the match, who was from Delhi. In a tab that wakes up, an old "Four!" could show for a moment. Long names were cut off on screens between 1,000 and 1,100 pixels.
