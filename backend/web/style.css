@@ -296,7 +296,7 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer;
   #leaders { order: 1; } /* below the switch */
   :is(#live, #card, #chat, #ask, #leaders) h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :is(#card, #chat, #ask, #leaders) .heading { min-height: 0; }
-  .heading { min-height: 44px; }
+  .heading { min-height: 44px; flex-wrap: nowrap; }
   .check { flex-basis: auto; }
   .tools { order: 1; }
   .messages { flex: 1; height: auto; min-height: 0; }

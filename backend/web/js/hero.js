@@ -5,7 +5,8 @@ import { clearShots, drawGround, drawShot } from "./ground.js";
 import { $, announce, ballKind, clock, el, plural, symbol } from "./dom.js";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-let over = [], shownScore = "";
+const still = () => calm.matches || document.hidden; // in a hidden tab, animations would wait and all start when the fan returns
+let over = [], shownScore = "", cheer;
 
 export function startHero() {
   drawGround();
@@ -13,6 +14,7 @@ export function startHero() {
   on("state", drawStatus);
   on("reset", () => { over = []; clearShots(); });
   on("ball", ({ ball, quiet }) => {
+    cheer?.cancel(); // a cheer lasts until the next ball, also when many balls arrive at once after a break
     if (over.length && over.at(-1).over_finished) { over = []; clearShots(); }
     over.push(ball);
     drawShot(ball, !quiet);
@@ -37,7 +39,7 @@ function draw() {
   const score = `${card.runs}/${card.wickets}`;
   if (score !== shownScore) {
     $("score").textContent = score;
-    if (shownScore && !calm.matches) {
+    if (shownScore && !still()) {
       $("score").animate([{ transform: "translateY(-.12em)" }, { transform: "none" }], { duration: 180, easing: "ease-out" });
     }
     shownScore = score;
@@ -69,6 +71,9 @@ function drawCrease(card) {
       el("span", {}, batter.name), el("b", {}, `${batter.runs} (${batter.balls})`),
       place === 0 && el("span", { class: "sr-only" }, "on strike"))),
     ...(bowler ? [el("li", { class: "bowler" }, el("span", {}, bowler.name), el("b", {}, `${bowler.wickets}/${bowler.runs}`))] : []));
+  for (const name of $("crease").querySelectorAll("li > span:first-child")) { // "V Gupta" where "Vihaan Gupta" has no room
+    if (name.scrollWidth > name.clientWidth) name.textContent = name.textContent.replace(/^(\w)\w+/, "$1");
+  }
 }
 
 export const chip = (ball) => el("span", { class: `chip ${ballKind(ball)}`, "aria-hidden": "true" }, symbol(ball));
@@ -109,9 +114,9 @@ function drawStatus() {
 // One big word for the moments people cheer.
 function shout(ball) {
   const word = ball.wicket ? "Out!" : { 4: "Four!", 6: "Six!" }[ball.extra ? 0 : ball.bat_runs];
-  if (!word) return;
+  if (!word || document.hidden) return;
   $("shout").textContent = word;
-  $("shout").animate(calm.matches
+  cheer = $("shout").animate(calm.matches
     ? [{ opacity: 1 }, { opacity: 1, offset: 0.9 }, { opacity: 0 }]
     : [{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none", offset: 0.12 },
        { opacity: 1, transform: "none", offset: 0.75 }, { opacity: 0, transform: "none" }],

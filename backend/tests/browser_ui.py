@@ -217,12 +217,19 @@ def play(address, engine):
         print("ok  admin's extra ball, end of the innings and its highlights")
 
         # From here the page has added two innings and the start of a new match by itself. Is it still right?
+        # Meanwhile the tab is in the background. An old "Six!" must not wait there for the fan's return.
+        time.sleep(1.8)  # until the last "Out!" is gone
+        page.evaluate("window.away = true; Object.defineProperty(document, 'hidden', { get: () => window.away })")
         with patch("app.store.sample_delivery", return_value={"bat_runs": 6, "zone": "long-on"}):
-            bowl(2)
+            six = bowl(2)
+        expect(page.locator(f"#ball-{six['seq']}")).to_contain_text("Aditya Malik")
+        assert page.evaluate("document.getAnimations().filter((item) => !(item instanceof CSSTransition)).length") == 0
+        page.evaluate("window.away = false")
         with patch("app.store.sample_delivery", return_value={"wicket": True, "zone": "cover"}):
             assert bowl(10)["result"].startswith("Mumbai Meteors won by")
         bowl(8)
         expect(page.locator("#overs")).to_have_text("1.2 overs")
+        assert page.evaluate("document.querySelector('#shout').getAnimations().length") == 0  # the "Out!" ended with the next ball
         expect(page.locator("#summary h3")).to_have_text("Last innings: Delhi Falcons")
         expect(page.locator("#summary small")).to_contain_text("picked by AI")
         ours = page.evaluate("import('/js/match.js').then(({ match }) => match.info)")

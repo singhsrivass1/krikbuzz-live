@@ -68,7 +68,7 @@ export function drawShot(ball, animate) {
   const mark = caught
     ? shape("path", { d: `M${end.x - 6} ${end.y - 6}l12 12m0-12l-12 12`, class: "cross newest" }, shots)
     : shape("circle", { cx: end.x, cy: end.y, r: ball.bat_runs >= 4 ? 7 : 4, class: `mark newest ${kind}` }, shots);
-  if (!animate || calm.matches) return;
+  if (!animate || calm.matches || document.hidden) return;
   const length = line.getTotalLength(), time = high ? 900 : 550;
   line.animate([{ strokeDasharray: length, strokeDashoffset: length }, { strokeDasharray: length, strokeDashoffset: 0 }],
                { duration: time, easing: "cubic-bezier(.2,.7,.3,1)" });
