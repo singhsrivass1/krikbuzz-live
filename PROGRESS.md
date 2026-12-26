@@ -91,7 +91,7 @@ A second version of the project was built and load-tested side by side with this
 |---|---|---|
 | 10 sign-ups at once, 50 fans watching | Live balls up to 2.2 s late, slowest sign-up 67 s | 0.1 s, slowest sign-up 3.5 s |
 | One request for the full history of 3,400 balls | Live balls up to 24 s late | 0.04 s |
-| 50 fans who all start from ball 0 | Not caught up after 45 s | 11 s |
+| 50 fans who all start from ball 0 | Not caught up after 45 s | 16 s |
 | Questions "Ask the match" can answer | 7 kinds | 27 kinds |
 | Chat when the AI quota is used up | Closed with a 503 | Open, checked by a word filter |
 | Server without visitors | Asleep after 15 minutes | Awake, with the match paused |

@@ -7,7 +7,7 @@ services:
     rootDir: backend
     buildCommand: python -m pip install -r requirements.txt
     # Messages are small and the free plan has a tenth of a CPU, so WebSocket compression is off:
-    # 50 fans who replay 3,400 balls at once catch up in 11 seconds instead of more than 45.
+    # 50 fans who replay 3,400 balls at once catch up in about 15 seconds instead of more than 45.
     startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --ws websockets-sansio --ws-per-message-deflate false
     healthCheckPath: /api/health
     autoDeployTrigger: "off"

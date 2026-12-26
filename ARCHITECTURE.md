@@ -112,7 +112,7 @@ The same tests before and after, with the server limited to a tenth of a CPU cor
 |---|---|---|---|
 | One request for the full history (3,400 balls) | Live balls up to 24 s late | History in memory as ready-made text, sent in pieces | 0.04 s |
 | 10 sign-ups at the same moment | Live balls up to 2.2 s late, slowest sign-up 67 s | Argon2id on one thread instead of PBKDF2 with 600,000 rounds | 0.1 s, slowest sign-up 3.5 s |
-| 50 fans who all start from ball 0 | Not caught up after 45 s | The same history, and no WebSocket compression | 11 s |
+| 50 fans who all start from ball 0 | Not caught up after 45 s | The same history, and no WebSocket compression | 16 s |
 
 ## Trade-offs
 
