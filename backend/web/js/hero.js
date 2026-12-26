@@ -87,6 +87,7 @@ export function words(ball) {
 
 function drawMini(card, score) {
   const short = match.info.teams.find((team) => team.name === card.team)?.short ?? card.team;
+  document.title = `${short} ${score} (${card.overs}) Krikbuzz Live`; // so the score can be followed from another tab
   $("mini").replaceChildren(el("b", {}, `${short} ${score}`), el("span", {}, `${card.overs} overs`),
     el("span", { class: "mini-need" }, card.target && !card.complete ? `need ${chase(card).need} off ${chase(card).left}` : ""));
 }

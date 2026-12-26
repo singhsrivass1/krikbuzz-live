@@ -169,7 +169,7 @@ function applyToCard(ball) {
   ball.crease.forEach((name) => find(card.batters, name, NEW_BATTER));
   Object.assign(card, { runs: board.runs, wickets: board.wickets, overs: board.overs, rate: board.run_rate,
                         target: board.target, complete: board.complete });
-  Object.assign(info, { innings: ball.innings, next_over: ball.prediction_window, result: ball.result ?? null });
+  Object.assign(info, { seq: ball.seq, innings: ball.innings, next_over: ball.prediction_window, result: ball.result ?? null });
   if (ball.leaderboard) info.standings = { cycle: ball.cycle, leaderboard: ball.leaderboard }; // at the end of an over
 }
 

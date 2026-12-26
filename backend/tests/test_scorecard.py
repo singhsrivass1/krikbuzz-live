@@ -7,7 +7,7 @@ import unittest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.cricket import CATCHES, ZONES, initial_state, sample_delivery, transition
+from app.cricket import CATCHES, TEAMS, ZONES, initial_state, sample_delivery, transition
 from app.main import create_app
 from app.store import append_ball
 
@@ -33,7 +33,7 @@ class ScorecardTests(unittest.TestCase):
         card = info["scorecards"][0]
         self.assertEqual((info["seq"], card["runs"], card["wickets"], card["overs"], card["extras"]), (4, 6, 1, "0.3", 1))
         self.assertEqual([(bat["name"], bat["runs"], bat["balls"], bat["out"]) for bat in card["batters"]],
-                         [("Arjun Rao", 4, 2, "caught at point off Om Saxena"), ("Kabir Mehta", 1, 1, None), ("Dev Shah", 0, 0, None)])
+                         [("Arjun Rao", 4, 2, "caught at point off Om Saxena"), ("Dev Shah", 0, 0, None), ("Kabir Mehta", 1, 1, None)])
         self.assertEqual(card["bowlers"], [{"name": "Om Saxena", "runs": 6, "balls": 3, "wickets": 1}])
         self.assertEqual((card["striker"], card["partnership"], card["over_by_over"]), ("Dev Shah", {"runs": 1, "balls": 1}, [[6, 1]]))
         self.assertEqual(self.api.get("/api/matches/nope/scorecard").status_code, 404)
@@ -49,7 +49,10 @@ class ScorecardTests(unittest.TestCase):
         self.bowl(*[{"wicket": True}] * 10)
         last = self.bowl({"bat_runs": 6})
         self.assertEqual((last["result"], self.card()["result"]), ("Delhi Falcons won by 10 wickets",) * 2)
-        self.assertEqual(len(self.card()["scorecards"]), 2)
+        # Nobody bowled a ball to Ishaan Roy, but he was there at the end: not out, in his place in the batting order.
+        first = self.card()["scorecards"][0]["batters"]
+        self.assertEqual([bat["name"] for bat in first], TEAMS["Mumbai Meteors"])
+        self.assertEqual([(bat["name"], bat["balls"]) for bat in first if not bat["out"]], [("Ishaan Roy", 0)])
         self.bowl({})
         info = self.card()
         self.assertEqual((info["cycle"], info["result"], info["last_result"]), (2, None, "Delhi Falcons won by 10 wickets"))

@@ -177,6 +177,7 @@ def play(address, engine):
             page.click("#listen")
         bowl(6)
         expect(page.locator("#score")).to_have_text("30/0")
+        expect(page).to_have_title("MUM 30/0 (3.0) Krikbuzz Live")
         fan.sees_balls(18)
         expect(page.locator("#ball-18 small")).to_have_text("AI")
         if can_speak:
@@ -217,6 +218,21 @@ def play(address, engine):
         expect(page.locator("#situation")).to_have_text(f"Innings over. Target {last['scoreboard']['runs'] + 1}")
         print("ok  admin's extra ball, end of the innings and its highlights")
 
+        # From here the page has added two innings and the start of a new match by itself. Is it still right?
+        with patch("app.store.sample_delivery", return_value={"bat_runs": 6, "zone": "long-on"}):
+            bowl(2)
+        with patch("app.store.sample_delivery", return_value={"wicket": True, "zone": "cover"}):
+            assert bowl(10)["result"].startswith("Mumbai Meteors won by")
+        bowl(8)
+        expect(page.locator("#overs")).to_have_text("1.2 overs")
+        expect(page.locator("#summary h3")).to_have_text("Last innings: Delhi Falcons")
+        expect(page.locator("#summary small")).to_contain_text("picked by AI")
+        ours = page.evaluate("import('/js/match.js').then(({ match }) => match.info)")
+        servers = {key: value for key, value in api.get("/api/matches/demo/scorecard").json().items() if key != "balls"}
+        assert ours == servers, [(key, ours.get(key), servers[key]) for key in servers if ours.get(key) != servers[key]]
+        last = api.get("/api/matches/demo/balls?since=0").json()["balls"][-1]
+        print("ok  after a whole match, the page's own scorecard equals the server's")
+
         if engine == "chromium":
             page.evaluate("navigator.serviceWorker.ready.then(() => true)")
             assert fan.context.service_workers[0].evaluate(WICKET_PUSH) == ["Wicket!", "Demo 44/1", "wicket-42"]
@@ -226,7 +242,7 @@ def play(address, engine):
             expect(page.locator("#status")).to_have_text("You're offline")
             fan.go("card")
             expect(page.locator("#scorecards table").first).to_contain_text("Arjun Rao")
-            expect(page.locator("#score")).to_have_text(f"{last['scoreboard']['runs']}/10")
+            expect(page.locator("#score")).to_have_text(f"{last['scoreboard']['runs']}/{last['scoreboard']['wickets']}")
             fan.context.set_offline(False)
             fan.is_live()
             print("ok  wicket alert, and the scorecard opens without a network")

@@ -98,4 +98,29 @@ A second version of the project was built and load-tested side by side with this
 
 Rejected: keeping only the last 1,000 balls. The brief asks for every ball after `seq`.
 
-Claude wrote these changes and tests. The new questions have not been checked with the live AI yet: `python -m tests.public_probe https://...` does that after the deployment.
+Claude wrote these changes and tests.
+
+### Checked on the live site
+
+[Public checks](https://github.com/singhsrivass1/krikbuzz-live/actions/runs/51922205727) after the deployment: 64 fans, 1,280 live samples, every ball within 0.18 seconds (median 132 ms, p99 153 ms, clock uncertainty 119 ms), 64 reconnects without a gap, all streams equal to the stored balls. The full history of 3,475 balls arrived in 0.91 seconds. The AI's highlights, voice, offline scorecard and wicket alert passed as well.
+
+Two things did not pass. The AI step of the probe came at a moment when the 9 AI calls per minute were used up. And two questions were refused although the data has the answer: "Arjun Rao ne kitne run banaye?" and "How economical has Ved Singh been?" Both are fixed below.
+
+## 26 Dec 2026 — new design and a better use of the AI
+
+| Part | Before | After |
+|---|---|---|
+| Look | One dark page with a small score | Team colours, a big score, a ground that draws every shot, tabs on phones |
+| Commentary | "Two runs! Kabir Mehta faces Om Saxena." The AI's text followed the ball in a second message | "Kabir Mehta places Sahil Rana past third man and they hustle back for two." It is part of the ball |
+| Innings highlights | Score, overs, run rate or top scorer | Three of up to eight facts, such as best bowler, biggest over, powerplay and last five overs |
+| AI calls for easy or repeated questions | One each | None |
+| 30 people opening the page at once, 50 watching, a tenth of a CPU core | Pages live after 11 s, balls up to 0.8 s late | 4 s and 0.2 s |
+| Leaderboard when a match ends | Empty after 2.5 seconds | The final table stays until the new match has points |
+
+How it was checked, before the deployment:
+- 86 unit tests, among them 25 kinds of wrong AI lines and every way an AI call can fail.
+- A fan's whole visit in the engines of Chrome and Safari at eleven screen sizes. After a whole match the page's own scorecard is compared with the server's. During fast random play the two were equal in 218 of 218 comparisons. An earlier run had found two mistakes on the server's side: batters were not in batting order, and a batter who was not out without facing a ball was missing.
+- Automatic accessibility checks (axe) in 24 combinations of screen, theme and section: no violations. Lighthouse on a simulated phone: performance 96, accessibility 100, best practices 100, SEO 100.
+- The new version started on a database filled by the old one, in the middle of an innings. No ball was missing and old accounts still worked.
+
+Claude wrote these changes and tests. What the real AI writes with the new instructions can only be seen on the live site: `python -m tests.public_probe https://...` shows it after the deployment.

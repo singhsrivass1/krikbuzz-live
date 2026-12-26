@@ -4,7 +4,11 @@ A live cricket match centre that never stops: a ball every 2.5 seconds, a scorec
 
 **Live:** https://krikbuzz-live-nfux.onrender.com · **API docs:** [/docs](https://krikbuzz-live-nfux.onrender.com/docs) · **How it works:** [ARCHITECTURE.md](ARCHITECTURE.md) · **Test runs:** [GitHub Actions](https://github.com/singhsrivass1/krikbuzz-live/actions)
 
-The teams and players are fictional, and the match is simulated. You can watch, open the scorecard and ask questions without an account.
+![Krikbuzz Live on a laptop: the score and a ground that draws every shot, commentary, predictions and chat](docs/laptop.png)
+
+![The same page on a phone: live, scorecard, predictions and "Ask the match"](docs/phone.png)
+
+The teams and players are fictional, and the match is simulated. You can watch, open the scorecard and ask questions without an account. To predict and chat, a name is enough: "Play as a guest".
 
 ## Test logins
 
@@ -24,20 +28,21 @@ These two are public on purpose. The only thing an admin can do is bowl an extra
 | M3 | Every ball to every fan within 1 second, missed balls in order after a reconnect | Done | [stream.py](backend/app/stream.py), [history.py](backend/app/history.py) |
 | M4 | Predict the next over: locked at its first ball, one per fan, 10 or 3 points, live leaderboard | Done | [predictions.py](backend/app/predictions.py) |
 | M5 | Live chat, 5 messages per 10 seconds, AI moderation with HTTP 422 | Done | [chat.py](backend/app/chat.py) |
-| M6a | One AI commentary line per ball, from the ball data, never blocking the feed | Done | [insights.py](backend/app/insights.py) |
+| M6a | One AI commentary line per ball, from the ball data, never blocking the feed | Done | [commentary.py](backend/app/commentary.py) |
 | M6b | "Ask the match": 27 kinds of questions answered from stored balls, the rest refused | Done | [questions.py](backend/app/questions.py), [stats.py](backend/app/stats.py) |
-| M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done | [web/](backend/web) |
+| M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done. Lighthouse on a simulated phone: performance 96, accessibility 100 | [web/](backend/web) |
 | G1 | WebSocket hub across servers with Redis | Done, two servers tested in CI. The live site runs one server | [relay.py](backend/app/relay.py) |
-| G2 | AI innings summary with 3 highlights | Done | [insights.py](backend/app/insights.py) |
-| Bonus | Push notifications for wickets | Done | [push.py](backend/app/push.py) |
-| Bonus | PWA with an offline scorecard | Done | [sw.js](backend/web/sw.js), [extras.js](backend/web/extras.js) |
-| Bonus | Voice "Ask the match" | Done, where the browser supports speech input | [extras.js](backend/web/extras.js) |
+| G2 | AI innings summary with 3 highlights | Done | [insights.py](backend/app/insights.py), [stats.py](backend/app/stats.py) |
+| Bonus | Push notifications for wickets | Done | [push.py](backend/app/push.py), [alerts.js](backend/web/js/alerts.js) |
+| Bonus | PWA with an offline scorecard | Done | [sw.js](backend/web/sw.js), [match.js](backend/web/js/match.js) |
+| Bonus | Voice "Ask the match" | Done, where the browser supports speech input | [ask.js](backend/web/js/ask.js) |
+| Extra | Commentary read aloud, a ground that draws every shot, dark mode | Done | [extras.js](backend/web/js/extras.js), [ground.js](backend/web/js/ground.js) |
 
 What was measured on the live site, and when, is in [PROGRESS.md](PROGRESS.md).
 
 ## Run it on your computer
 
-You need Python 3.12 or newer. There is no build step and no Node.
+You need Python 3.12 or newer. There is no build step and no Node. The page's files are read once at the start, so restart the server after changing one.
 
 ```bash
 git clone https://github.com/singhsrivass1/krikbuzz-live
@@ -60,8 +65,9 @@ From the `backend` folder:
 | `python -m tests.load_stream 64` | 64 fans on real sockets: every ball within 1 second, two reconnects each, compared with the stored balls |
 | `python -m tests.load_predictions`, `load_chat`, `load_insights` | 64 fans competing for one prediction, chat bursts, and an AI that hangs |
 | `python -m tests.bonus` | Two servers with Postgres and Redis, and signed push messages. Needs `TEST_POSTGRES_URL` and `REDIS_URL` |
-| `python -m tests.browser_ui chromium` | A fan's walkthrough in a real browser at ten screen sizes, with offline mode and voice. Needs `pip install playwright` |
-| `python -m tests.public_probe https://...` | The live site: 64 fans, reconnects, the full history, real AI answers |
+| `python -m tests.browser_ui chromium` | A fan's whole visit in a real browser at eleven screen sizes, with a lost connection, offline mode and voice. Needs `pip install playwright` |
+| `python -m tests.public_probe https://...` | The live site: 64 fans, reconnects, the full history, real AI commentary and answers |
+| `python -m tests.try_ai` | What the real AI writes and which lines pass the check. Needs your own `GROQ_API_KEY` |
 
 GitHub Actions runs all of them on every push: on Linux with Postgres and Redis, on Windows, and in the engines of Chrome and Safari. The live site is checked when a commit message contains `[public-check]`. The load tests write test data, so never point `TEST_POSTGRES_URL` at a real database.
 
@@ -73,19 +79,22 @@ GitHub Actions runs all of them on every push: on Linux with Postgres and Redis,
 | `POST /api/auth/signup`, `POST /api/auth/login` | Anyone | Returns `{"token", "user"}`. Send the token as `Authorization: Bearer ...`. 429 after 10 wrong passwords in 5 minutes |
 | `GET /api/matches` | Anyone | Scoreboard, newest `seq`, and `prediction_window`, the only over open for predictions |
 | `GET /api/matches/demo/balls?since=<seq>` | Anyone | Every ball after `seq`, in order. `since=0` returns the whole history |
-| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Other message types: `chat` and `insight` (AI text for a ball). Close code 1013: reconnect with your last `seq`. 1008: unknown match or `seq` |
+| `GET /api/matches/demo/scorecard` | Anyone | Everything the page needs to start: both innings in full, the last highlights, the leaderboard and the last 40 balls |
+| `WS /ws?matchId=demo&since=<seq>` | Anyone | Missed balls first, then live. Other message types: `chat`, and `summary` when the AI has picked the highlights of an innings. Close code 1013: reconnect with your last `seq`. 1008: unknown match or `seq` |
 | `POST /api/matches/demo/predictions` | Fan | `{innings, over, bucket}`. `over` counts from 0, like in every ball. 409 when locked or already picked |
-| `GET /api/matches/demo/leaderboard` | Anyone | Points in the current match |
+| `GET /api/matches/demo/predictions` | Fan | Your own newest predictions and their points |
+| `GET /api/matches/demo/leaderboard` | Anyone | Points in the current match. Until its first points, the final table of the match before |
 | `POST /api/matches/demo/chat` | Signed in | `{"text"}`. 422 when blocked, 429 after 5 messages in 10 seconds |
-| `POST /api/matches/demo/ask` | Anyone | `{"answer", "seq", "source"}`. `source` is `groq` when the AI helped, `fallback` for rules, or `refusal` |
+| `POST /api/matches/demo/ask` | Anyone | `{"answer", "seq", "source", "lookups"}`. `source` is `rules`, `groq` when the AI understood the question, or `refusal`. `lookups` are the statistics that were used |
 | `POST /api/matches/demo/simulate` | Admin | Bowls one ball now |
 | `GET /api/matches/demo/summaries` | Anyone | Three highlights for each recent innings |
 
 ## Try the bonus features
 
-- **Offline scorecard:** open the page, wait for "Saved on device", switch to airplane mode and reload. The last scorecard is still there. It catches up when you are back online.
-- **Wicket alerts:** sign in, press "Wicket alerts" and allow notifications. On an iPhone, add the page to the Home Screen first. Alerts come while the match is running.
-- **Voice:** in "Ask the match", press "Ask by voice" and say "What is the score?" The answer is read aloud. Where speech input is missing, type the question.
+- **Offline scorecard:** open the page, wait a few seconds, switch to airplane mode and reload. The last scorecard is still there. It catches up when you are back online.
+- **Wicket alerts:** press "Wicket alerts" and allow notifications. On an iPhone, add the page to the Home Screen first. Alerts come while the match is running, also when the page is closed.
+- **Voice:** in "Ask the match", press "Speak" and say "Who is the top scorer?" The answer is read aloud. Where speech input is missing, type the question.
+- **Listen:** press "Listen" above the commentary, and every ball is read aloud.
 
 ## AI inside the product
 
@@ -93,12 +102,12 @@ All AI calls go to Groq (`gpt-oss-20b`, free plan). The rule everywhere: the AI 
 
 | Job | What the AI does | When no AI answers |
 |---|---|---|
-| Commentary | Writes sentence patterns with blanks. Code checks them and fills in the ball | A factual line from the ball data |
+| Commentary | Writes sentence patterns with blanks, ahead of time. Code checks every word and fills in the ball | A simpler pattern from the code |
 | Ask the match | Picks which statistics answer the question. Code works them out from stored balls | Common questions still work, by rules |
 | Chat moderation | Answers block or allow, in any language | A word filter decides, so chat stays open |
-| Innings summary | Picks and orders three facts that code has computed | A fixed order |
+| Innings summary | Picks the three facts that matter most, out of up to eight that code has worked out | The score, the result and the top scorer |
 
-The free plan is small, so the server makes at most 9 calls a minute and 95 a day.
+The free plan is small, so the server makes at most 9 calls a minute and 95 a day. Easy questions, repeated questions and the commentary of a ball need no call at all.
 
 ## AI usage log
 
@@ -111,6 +120,7 @@ AI tools wrote most of this code. The rules allow any AI tool, so here is what w
 | 23–24 Dec | ChatGPT | Render deployment, Postgres, limits for the free AI plan | 64 clients against the live site |
 | 26 Dec | ChatGPT | Wicket alerts, offline scorecard, voice, saved summaries, Redis, move to Neon | Two servers in CI, live checks in a mobile browser |
 | 26 Dec | Claude | Load tests at a tenth of a CPU core, which is what the free server has. Faster sign-ups, full history from memory, 27 kinds of questions, chat that stays open without AI, a server that stays awake, test logins, these documents | The same load tests before and after ([results](ARCHITECTURE.md#what-broke-and-what-changed)), new unit tests, all CI checks |
+| 26 Dec | Claude | The new design. Livelier commentary that is part of every ball, better innings highlights, fewer AI calls, page files from memory | A full visit in the engines of Chrome and Safari, automatic accessibility checks in 24 combinations of screen, theme and section, Lighthouse, 25 kinds of wrong AI lines as unit tests |
 
 Where AI output was rejected or replaced:
 
@@ -118,7 +128,9 @@ Where AI output was rejected or replaced:
 - PBKDF2 with 600,000 rounds was the textbook choice for passwords, but ten sign-ups at once made live balls 2 seconds late. Argon2id replaced it.
 - One suggestion was to keep only the last 1,000 balls. The brief asks for every ball after `seq`, so the full history stayed.
 - Chat used to close with an error when the free AI quota ran out. Now a word filter takes over.
-- Commentary patterns and lookups that don't pass the code's checks are thrown away, every time.
+- The first commentary was safe but dull ("Two runs! Kabir Mehta faces Om Saxena."), because the AI could only fill in a tiny grammar. Now it writes freely with a list of harmless words, and a line with any other word is thrown away.
+- The new design first made 30 people who open the page together slow down the live feed by 1.4 seconds, because it has more files. They come from memory now.
+- Easy questions used to spend an AI call on choosing between two wordings of the same answer. That used up the free calls that hard questions needed.
 
 Where AI is not used on purpose: scores, statistics, prediction points and the final text of every answer.
 

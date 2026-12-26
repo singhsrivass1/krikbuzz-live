@@ -33,7 +33,7 @@ function add(ball) {
 function row(ball) {
   return el("li", { id: `ball-${ball.seq}`, class: ball.wicket ? "wicket" : null },
     el("span", { class: "when" }, `${ball.over}.${ball.ball}`), chip(ball),
-    el("p", {}, el("span", { class: "sr-only" }, `${words(ball)}. `), ball.commentary, " ",
+    el("p", {}, el("span", { class: "sr-only" }, `${words(ball)}. `), ball.commentary, "\u00a0", // keeps the tag on the last word's line
       ball.commentary_source !== "fallback" && el("small", { title: "The words are by AI. Every name and number comes from the ball data." }, "AI")));
 }
 

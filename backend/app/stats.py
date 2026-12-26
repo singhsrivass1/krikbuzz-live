@@ -154,10 +154,10 @@ def last_result(s):
     return result_text(s.before["scoreboard"]) if s.before else None
 
 
-def stand(s):
-    """Runs and balls since the last wicket of this innings."""
-    last_out = max((n for n, ball in enumerate(s.card.balls) if ball["wicket"]), default=-1)
-    balls = s.card.balls[last_out + 1:]
+def stand(card):
+    """Runs and balls since the last wicket of an innings."""
+    last_out = max((n for n, ball in enumerate(card.balls) if ball["wicket"]), default=-1)
+    balls = card.balls[last_out + 1:]
     return {"runs": sum(ball["runs"] for ball in balls), "balls": sum(ball["extra"] != "wide" for ball in balls)}
 
 
@@ -174,16 +174,17 @@ def overview(s):
 def details(s, card):
     playing = card is s.card
     board = s.now if playing else card.balls[-1]["scoreboard"]
-    crease = s.crease() if playing else (None, None)
-    waiting = [name for name in crease if name and name not in card.batters]  # at the crease, but no ball faced yet
+    crease = s.crease() if playing else card.balls[-1].get("crease") or (None, None)
+    waiting = {name: {"runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": None}  # at the crease, but no ball faced yet
+               for name in crease if name and name not in card.batters}
+    batters = sorted((card.batters | waiting).items(), key=lambda item: TEAMS[card.team].index(item[0]))
     return {
         "innings": board["innings"], "team": card.team, "runs": board["runs"], "wickets": board["wickets"],
         "overs": board["overs"], "rate": board["run_rate"], "target": board["target"], "complete": board["complete"],
-        "striker": crease[0], "non_striker": crease[1], "partnership": stand(s) if playing else None,
+        "striker": crease[0], "non_striker": crease[1], "partnership": stand(card),
         "extras": sum(ball["runs"] - ball["bat_runs"] for ball in card.balls),
         "batters": [{"name": name, "runs": bat["runs"], "balls": bat["balls"], "fours": bat["fours"], "sixes": bat["sixes"],
-                     "out": bat["out"] and how_out_text(bat["out"])} for name, bat in card.batters.items()]
-        + [{"name": name, "runs": 0, "balls": 0, "fours": 0, "sixes": 0, "out": None} for name in waiting],
+                     "out": bat["out"] and how_out_text(bat["out"])} for name, bat in batters],
         "bowlers": [{"name": name, **bowl} for name, bowl in card.bowlers.items()],
         "over_by_over": [[over["runs"], over["wickets"]] for _, over in sorted(card.overs.items())]}
 
@@ -367,7 +368,7 @@ def at_the_crease(s):
 def partnership(s):
     if s.state["complete"]:
         return "The innings has just ended, so there is no partnership now."
-    together = stand(s)
+    together = stand(s.card)
     return f"{' and '.join(s.crease())} have added {together['runs']} off {many(together['balls'], 'ball')}."
 
 
