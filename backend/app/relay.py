@@ -62,7 +62,7 @@ class Relay:
                     async for msg in sub.listen():
                         if msg["type"] == "subscribe":
                             self.ready = True
-                            logging.info("Redis relay subscribed")
+                            logging.getLogger("uvicorn.error").info("Redis relay subscribed")
                         elif msg["type"] == "message":
                             owner, event = json.loads(msg["data"])
                             if owner != self.owner:

@@ -81,7 +81,12 @@ async def release_check(db, settings, client):
 
 def create_app(settings=None, *, moderation_transport=None):
     settings = settings or Settings.from_env()
+    target_url = os.getenv("NEON_DATABASE_URL")
     db = Database(settings)
+    source = db
+    if target_url:
+        from dataclasses import replace
+        db = Database(replace(settings, database_url=target_url))
     hub = Hub(db)
 
     async def run_simulator():
@@ -94,6 +99,9 @@ def create_app(settings=None, *, moderation_transport=None):
 
     @asynccontextmanager
     async def lifespan(_):
+        if target_url and os.getenv("COPY_FROZEN_DB") == "1":
+            from .cutover import migrate
+            await asyncio.to_thread(migrate, source, settings, target_url)
         await asyncio.to_thread(db.initialize)
         await asyncio.to_thread(seed_demo, db)
         await asyncio.to_thread(seed_admin, db, settings.admin_email, settings.admin_password)
@@ -111,7 +119,7 @@ def create_app(settings=None, *, moderation_transport=None):
         if hub_url := os.getenv("REDIS_URL"):
             Relay(hub_url, hub).start()
         worker = asyncio.create_task(app.state.editor.run())
-        task = asyncio.create_task(run_simulator()) if settings.simulator_enabled else None
+        task = asyncio.create_task(run_simulator()) if settings.simulator_enabled and os.getenv("FREEZE_DB") != "1" else None
         try:
             yield
         finally:
@@ -133,6 +141,15 @@ def create_app(settings=None, *, moderation_transport=None):
             await asyncio.to_thread(db.close)
 
     app = FastAPI(title="Krikbuzz Live", version="0.1.0", lifespan=lifespan)
+    if os.getenv("FREEZE_DB") == "1":
+        from fastapi.responses import JSONResponse
+
+        @app.middleware("http")
+        async def read_only(request, call_next):
+            if request.method not in ("GET", "HEAD", "OPTIONS"):
+                return JSONResponse({"detail": "Moving database. Retry shortly."}, status_code=503)
+            return await call_next(request)
+
     app.state.db = db
     app.state.hub = hub
     bearer = HTTPBearer(auto_error=False)

@@ -50,6 +50,7 @@ jobs:
         run: python -m tests.load_insights
       - name: Validate deployment probe against isolated Postgres fixture
         run: python -m tests.probe_fixture
+      - run: python -m tests.cutover
   windows:
     runs-on: windows-latest
     defaults:
